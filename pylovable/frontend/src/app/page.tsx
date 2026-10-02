@@ -113,7 +113,7 @@ const FAQS = [
   },
   {
     q: 'How much does it cost?',
-    a: 'Bring your own API key and build for free. If you use platform-hosted models, prompts cost a few Blockcoins. See the pricing page for details.',
+    a: 'Bring your own API key and build for free. If you use platform-hosted models, you pay per token in credits (1 credit = $0.01). See the pricing page for details.',
   },
   {
     q: 'Is my code safe?',
@@ -412,12 +412,12 @@ export default function HomePage() {
           <SectionHeading
             eyebrow="Pricing"
             title="Free with your own key. Simple if you want ours."
-            sub="Bring your own LLM API key and every feature is free. Platform-hosted models are billed in Blockcoins — no surprises."
+            sub="Bring your own LLM API key and every feature is free. Platform-hosted models are metered per token in credits — no surprises."
           />
           <div className="mx-auto mt-12 grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
             {[
               { name: 'Free', price: '$0', desc: 'Everything, with your own API key.' },
-              { name: 'Pro', price: '$20', desc: 'Platform models + 2,000 Blockcoins / mo.', featured: true },
+              { name: 'Pro', price: '$20', desc: 'Platform models + 2,000 credits / mo.', featured: true },
               { name: 'Team', price: 'Custom', desc: 'Shared workspaces and central billing.' },
             ].map((t) => (
               <div

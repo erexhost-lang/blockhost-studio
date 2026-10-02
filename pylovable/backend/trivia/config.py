@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     SANDBOX_CPU_LIMIT: str = "1.0"
     SANDBOX_PIDS_LIMIT: int = 100
 
+    # Shared worker token (matches WORKER_AGENT_TOKEN on Blockhost) used to
+    # settle per-prompt credit spends against /api/internal/credits/spend.
+    BLOCKHOST_INTERNAL_TOKEN: str = ""
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property

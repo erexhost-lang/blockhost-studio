@@ -18,6 +18,7 @@ from backend.trivia.agent.prompt import TRIVIA_SYSTEM_PROMPT
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.outputs import ChatResult, ChatGeneration, ChatGenerationChunk
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from pydantic import PrivateAttr
 
 logger = logging.getLogger("trivia.agent")
 if not logger.handlers and not logger.propagate:
@@ -1037,6 +1038,23 @@ class LiteLLMChatModel(BaseChatModel):
     tool_choice: str = "auto"
     bound_tools: Optional[List[Dict[str, Any]]] = None
 
+    # Credit metering: `_usage_tracker` (when set) accumulates prompt/completion
+    # tokens across every call this instance makes. `_include_stream_usage`
+    # gates the stream_options include_usage flag, which some OpenAI-compatible
+    # endpoints reject — only enabled for platform-key runs against known
+    # providers (NVIDIA/Zhipu/OpenAI), never for BYOK endpoints.
+    _usage_tracker: Optional[Dict[str, int]] = PrivateAttr(default=None)
+    _include_stream_usage: bool = PrivateAttr(default=False)
+
+    def _record_usage(self, usage: Any) -> None:
+        if self._usage_tracker is None or usage is None:
+            return
+        try:
+            self._usage_tracker["prompt_tokens"] += int(getattr(usage, "prompt_tokens", 0) or 0)
+            self._usage_tracker["completion_tokens"] += int(getattr(usage, "completion_tokens", 0) or 0)
+        except Exception:
+            logger.debug("usage capture failed", exc_info=True)
+
     def _convert_messages(self, messages: Sequence[BaseMessage]) -> List[Dict[str, Any]]:
         raw = []
         for m in messages:
@@ -1159,6 +1177,7 @@ class LiteLLMChatModel(BaseChatModel):
             call_kwargs["tool_choice"] = self.tool_choice
 
         resp = litellm.completion(**call_kwargs)
+        self._record_usage(getattr(resp, "usage", None))
         choice = resp.choices[0].message
         content = _coerce_content_text(choice.content)
         reasoning = _extract_reasoning(choice)
@@ -1197,6 +1216,8 @@ class LiteLLMChatModel(BaseChatModel):
             "stream": True,
             "num_retries": 2,
         }
+        if self._include_stream_usage:
+            call_kwargs["stream_options"] = {"include_usage": True}
         if self.api_key:
             call_kwargs["api_key"] = self.api_key
         if self.api_base:
@@ -1210,7 +1231,11 @@ class LiteLLMChatModel(BaseChatModel):
         tool_call_chunks: Dict[int, Dict[str, Any]] = {}
 
         resp = await litellm.acompletion(**call_kwargs)
+        stream_usage = None
         async for chunk in resp:
+            usage_attr = getattr(chunk, "usage", None)
+            if usage_attr is not None and getattr(usage_attr, "total_tokens", None):
+                stream_usage = usage_attr
             delta = chunk.choices[0].delta if chunk.choices else None
             if not delta:
                 continue
@@ -1276,6 +1301,7 @@ class LiteLLMChatModel(BaseChatModel):
                 "id": tc_data["id"],
                 "type": "tool_call"
             })
+        self._record_usage(stream_usage)
 
         # Keep the reasoning on the final message: thinking models (GLM) often
         # place their whole plan — and leaked <tool_call> XML — in reasoning.
@@ -1302,6 +1328,8 @@ class LiteLLMChatModel(BaseChatModel):
             "stream": True,
             "num_retries": 2,
         }
+        if self._include_stream_usage:
+            call_kwargs["stream_options"] = {"include_usage": True}
         if self.api_key:
             call_kwargs["api_key"] = self.api_key
         if self.api_base:
@@ -1311,7 +1339,11 @@ class LiteLLMChatModel(BaseChatModel):
             call_kwargs["tool_choice"] = self.tool_choice
 
         resp = await litellm.acompletion(**call_kwargs)
+        stream_usage = None
         async for chunk in resp:
+            usage_attr = getattr(chunk, "usage", None)
+            if usage_attr is not None and getattr(usage_attr, "total_tokens", None):
+                stream_usage = usage_attr
             delta = chunk.choices[0].delta if chunk.choices else None
             if not delta:
                 continue
@@ -1342,6 +1374,7 @@ class LiteLLMChatModel(BaseChatModel):
             )
             cg_chunk = ChatGenerationChunk(message=msg_chunk)
             yield cg_chunk
+        self._record_usage(stream_usage)
 
     def _stream(
         self,
@@ -1360,6 +1393,8 @@ class LiteLLMChatModel(BaseChatModel):
             "stream": True,
             "num_retries": 2,
         }
+        if self._include_stream_usage:
+            call_kwargs["stream_options"] = {"include_usage": True}
         if self.api_key:
             call_kwargs["api_key"] = self.api_key
         if self.api_base:
@@ -1369,7 +1404,11 @@ class LiteLLMChatModel(BaseChatModel):
             call_kwargs["tool_choice"] = self.tool_choice
 
         resp = litellm.completion(**call_kwargs)
+        stream_usage = None
         for chunk in resp:
+            usage_attr = getattr(chunk, "usage", None)
+            if usage_attr is not None and getattr(usage_attr, "total_tokens", None):
+                stream_usage = usage_attr
             delta = chunk.choices[0].delta if chunk.choices else None
             if not delta:
                 continue
@@ -1400,6 +1439,7 @@ class LiteLLMChatModel(BaseChatModel):
             )
             cg_chunk = ChatGenerationChunk(message=msg_chunk)
             yield cg_chunk
+        self._record_usage(stream_usage)
 
     @property
     def _llm_type(self) -> str:
@@ -1410,6 +1450,8 @@ def get_chat_model(
     api_key: str,
     base_url: Optional[str] = None,
     temperature: float = 0.2,
+    usage_tracker: Optional[Dict[str, int]] = None,
+    include_stream_usage: bool = False,
 ):
     model_lower = (model or "").lower()
     key_str = (api_key or "").strip()
@@ -1430,13 +1472,17 @@ def get_chat_model(
             # OpenAI-compatible API instead of api.openai.com (which 401s).
             clean_base = base_url.rstrip("/") if base_url else "https://open.bigmodel.cn/api/paas/v4"
 
-        return LiteLLMChatModel(
+        llm = LiteLLMChatModel(
             model=litellm_model,
             api_key=key_str,
             api_base=clean_base,
             temperature=temperature,
             timeout=300.0,
         )
+        if usage_tracker is not None:
+            llm._usage_tracker = usage_tracker
+            llm._include_stream_usage = include_stream_usage
+        return llm
 
     # 2. Anthropic Claude Provider
     elif key_str.startswith("sk-ant-") or (("claude" in model_lower) and not base_url):
@@ -1574,6 +1620,18 @@ _TRUNCATED_CALL_NUDGE = (
     "write_file call with the full content — do not split narration across turns."
 )
 
+def _capture_msg_usage(message: Any, tracker: Optional[Dict[str, int]]) -> None:
+    """Accumulate usage_metadata from a LangChain-native model response."""
+    meta = getattr(message, "usage_metadata", None)
+    if tracker is None or not isinstance(meta, dict):
+        return
+    try:
+        tracker["prompt_tokens"] += int(meta.get("input_tokens") or 0)
+        tracker["completion_tokens"] += int(meta.get("output_tokens") or 0)
+    except Exception:
+        logger.debug("usage capture failed", exc_info=True)
+
+
 def build_graph(
     workspace_path: str,
     api_key: Optional[str] = None,
@@ -1581,7 +1639,13 @@ def build_graph(
     base_url: Optional[str] = None,
 ):
     tools = create_workspace_tools(workspace_path)
-    
+
+    # Per-prompt token totals, settled against Blockhost credits by the caller.
+    usage_totals: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+    # Matches chat.py's platform-vs-BYOK definition: BYOK requests carry their
+    # own key/base_url and are never metered.
+    platform_run = not api_key and not base_url
+
     # Priority: explicit request parameter > .env settings
     active_api_key = api_key or (settings.OPENAI_API_KEY if settings.OPENAI_API_KEY not in ("your_openai_api_key_here", "") else None)
     active_model = model or getattr(settings, "LLM_MODEL", "gpt-4o") or "gpt-4o"
@@ -1597,6 +1661,8 @@ def build_graph(
             api_key=active_api_key,
             base_url=active_base_url,
             temperature=0.2,
+            usage_tracker=usage_totals if platform_run else None,
+            include_stream_usage=platform_run,
         )
         llm_with_tools = llm.bind_tools(tools)
         # Second variant that hard-requires a tool call. Small/flash reasoning
@@ -1683,6 +1749,7 @@ def build_graph(
             messages = [SystemMessage(content=system_prompt)] + messages
         model = _pick_model_for_turn(messages)
         response = await model.ainvoke(messages)
+        _capture_msg_usage(response, usage_totals)
         response, had_truncated = recover_tool_calls(response)
 
         # Telemetry: trace tool-call survival through the harness (visible in
@@ -1710,6 +1777,7 @@ def build_graph(
             except Exception:
                 nudged = None
             if nudged is not None:
+                _capture_msg_usage(nudged, usage_totals)
                 nudged, nudged_truncated = recover_tool_calls(nudged)
                 if nudged.tool_calls or _coerce_content_text(nudged.content).strip():
                     response, had_truncated = nudged, nudged_truncated
@@ -1732,5 +1800,7 @@ def build_graph(
     workflow.add_edge(START, "agent")
     workflow.add_conditional_edges("agent", tools_condition)
     workflow.add_edge("tools", "agent")
-    
-    return workflow.compile()
+
+    graph = workflow.compile()
+    graph.usage_totals = usage_totals
+    return graph

@@ -66,6 +66,25 @@ class Message(Base):
     token_usage: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+
+class PendingCreditSpend(Base):
+    """Spends that failed to settle with Blockhost; retried by a background task.
+
+    Rows persist until Blockhost confirms the deduction (idempotent by
+    idempotency_key), so a transient Blockhost outage never loses revenue.
+    """
+
+    __tablename__ = "pending_credit_spends"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    model: Mapped[str] = mapped_column(String(120))
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    idempotency_key: Mapped[str] = mapped_column(String(160), unique=True)
+    product: Mapped[str] = mapped_column(String(40), default="trivia")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
 class File(Base):
     __tablename__ = "files"
     

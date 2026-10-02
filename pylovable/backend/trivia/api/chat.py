@@ -13,7 +13,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-BLOCKCOIN_COST_PER_PROMPT = 5
 _user_request_history: dict[str, deque] = {}
 
 def _check_rate_limit(user_id: uuid.UUID, max_requests: int = 15, window_seconds: int = 60):
@@ -77,6 +76,7 @@ from backend.trivia.db.models import Project, User, Message, Version
 from backend.trivia.schemas.projects import MessageResponse
 from backend.trivia.agent.graph import build_graph, strip_leaked_blocks
 from backend.trivia.sandbox.manager import sandbox_manager
+from backend.trivia.services.credits import CreditSpendError, fetch_blockhost_balance, settle_spend
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langgraph.errors import GraphRecursionError
 
@@ -226,14 +226,16 @@ async def chat(
     _check_rate_limit(current_user.id)
 
     if not request.api_key and not request.base_url:
-        balance = current_user.blockcoin_balance if current_user.blockcoin_balance is not None else 0
-        if balance < BLOCKCOIN_COST_PER_PROMPT:
+        # Blockhost is the source of truth; fall back to the local cache when
+        # it is briefly unreachable so a blip never blocks a paid user.
+        bh_balance = await fetch_blockhost_balance(current_user.id)
+        balance = bh_balance if bh_balance is not None else (current_user.blockcoin_balance or 0)
+        if balance <= 0:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail=(
-                    f"Insufficient Blockcoin balance. Your balance is {balance} Blockcoins. "
-                    f"At least {BLOCKCOIN_COST_PER_PROMPT} Blockcoins are required per prompt when using platform AI keys, "
-                    f"or configure your personal API key or custom endpoint in LLM Settings."
+                    "Insufficient credits. Top up your balance on Blockhost, "
+                    "or configure your personal API key or custom endpoint in LLM Settings."
                 )
             )
 
@@ -486,22 +488,39 @@ async def chat(
 
             # Save assistant message and snapshot to DB
             async with AsyncSessionLocal() as session:
+                usage_totals = getattr(graph, "usage_totals", None) or {}
+                prompt_tokens = int(usage_totals.get("prompt_tokens") or 0)
+                completion_tokens = int(usage_totals.get("completion_tokens") or 0)
+                has_usage = prompt_tokens or completion_tokens
+
                 ai_msg = Message(
                     project_id=project_id,
                     role="assistant",
                     content=final_content,
-                    tool_calls={"activities": tool_activities} if tool_activities else None
+                    tool_calls={"activities": tool_activities} if tool_activities else None,
+                    token_usage=(
+                        {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "model": chosen_model}
+                        if has_usage
+                        else None
+                    ),
                 )
                 session.add(ai_msg)
 
-                # Deduct Blockcoins if using platform keys
-                if not request.api_key and not request.base_url:
-                    user_stmt = select(User).where(User.id == current_user.id)
-                    user_res = await session.execute(user_stmt)
-                    db_user = user_res.scalar_one_or_none()
-                    if db_user and db_user.blockcoin_balance is not None:
-                        db_user.blockcoin_balance = max(0, db_user.blockcoin_balance - BLOCKCOIN_COST_PER_PROMPT)
-                        session.add(db_user)
+                # Settle the platform credit spend with Blockhost (source of
+                # truth). BYOK requests carry their own key and are never
+                # metered. On transient Blockhost failures settle_spend queues
+                # the spend for the background retry loop.
+                if not request.api_key and not request.base_url and has_usage:
+                    try:
+                        await settle_spend(
+                            user_id=current_user.id,
+                            model=chosen_model,
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            idempotency_key=f"trivia-{uuid.uuid4().hex}",
+                        )
+                    except CreditSpendError as exc:
+                        logger.warning("Credit settlement rejected for user %s: %s", current_user.id, exc)
 
                 # Save a version checkpoint if files were touched
                 has_modifications = any(a.get("tool") in {"write_file", "edit_file", "delete_file"} for a in tool_activities)

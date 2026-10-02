@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from backend.trivia.api import auth, health, projects, chat, preview
+from backend.trivia.api import auth, health, projects, chat, preview, credits
 from backend.trivia.sandbox.manager import sandbox_manager
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,11 @@ async def _idle_sandbox_reaper_loop():
             break
         except Exception as e:
             logger.error("Error in idle sandbox reaper loop: %s", e)
+
+async def _pending_credit_spend_retry_loop():
+    logger.info("Starting pending credit spend retry task (60s interval)...")
+    from backend.trivia.services.credits import _pending_spend_retry_loop
+    await _pending_spend_retry_loop(interval_seconds=60.0)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -41,14 +46,34 @@ async def lifespan(app: FastAPI):
                         await conn.execute(text(f"ALTER TABLE projects ADD COLUMN {col} VARCHAR(36)"))
                     except Exception:
                         pass
+                try:
+                    await conn.execute(text(
+                        "CREATE TABLE IF NOT EXISTS pending_credit_spends ("
+                        "id CHAR(32) NOT NULL PRIMARY KEY, "
+                        "user_id CHAR(32) NOT NULL, "
+                        "model VARCHAR(120) NOT NULL, "
+                        "prompt_tokens INTEGER DEFAULT '0' NOT NULL, "
+                        "completion_tokens INTEGER DEFAULT '0' NOT NULL, "
+                        "idempotency_key VARCHAR(160) NOT NULL UNIQUE, "
+                        "product VARCHAR(40) DEFAULT 'trivia' NOT NULL, "
+                        "created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL)"
+                    ))
+                except Exception:
+                    pass
     except Exception as e:
         logger.warning("Could not ensure Blockhost link columns: %s", e)
 
     reaper_task = asyncio.create_task(_idle_sandbox_reaper_loop())
+    spend_retry_task = asyncio.create_task(_pending_credit_spend_retry_loop())
     yield
     reaper_task.cancel()
+    spend_retry_task.cancel()
     try:
         await reaper_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await spend_retry_task
     except asyncio.CancelledError:
         pass
 
@@ -82,6 +107,7 @@ app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(projects.router, prefix="/api")
 app.include_router(chat.router, prefix="/api/projects", tags=["chat"])
 app.include_router(preview.router)
+app.include_router(credits.router)
 
 if __name__ == "__main__":
     import uvicorn
