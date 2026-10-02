@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.local
+.env.production
+
+# User workspaces (sandboxed project files — never commit)
+workspaces/
+
+# Database
+*.db
+*.sqlite3
+
+# Docker
+docker/wheels/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node & Next.js
+node_modules/
+.next/
+out/
+
+# Logs
+*.log
+
+
+# Build artifacts
+*.whl
+.pytest_cache/
+
+# Tooling
+.zcode/

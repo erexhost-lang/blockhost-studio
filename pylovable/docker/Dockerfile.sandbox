@@ -1,0 +1,46 @@
+# Syntax: docker/Dockerfile.sandbox — isolated runtime for user Xania apps
+FROM node:20-slim AS node_base
+
+FROM python:3.12-slim
+
+# Ship a working Node.js 20 + npm toolchain (required for Vite `npm run build`)
+COPY --from=node_base /usr/local/bin/node /usr/local/bin/node
+COPY --from=node_base /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version \
+    && npm --version
+
+# Avoid writing .pyc files and enable unbuffered output
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+# Install runtime dependencies for FastAPI + Xania
+RUN pip install --no-cache-dir \
+    "fastapi>=0.110.0" \
+    "uvicorn[standard]>=0.30.0" \
+    "pydantic>=2.7.0"
+
+# Install latest Xania wheel (expects docker/wheels/*.whl at build time)
+COPY docker/wheels/ /tmp/wheels/
+RUN pip install --no-cache-dir /tmp/wheels/*.whl && rm -rf /tmp/wheels
+
+# Pre-install Xania React+Vite frontend dependencies in image cache for instant builds
+RUN mkdir -p /opt/xania-cache && cd /opt/xania-cache && \
+    python3 -c "import shutil, pathlib, xania; t = pathlib.Path(xania.__file__).parent / 'template'; shutil.copy(t / 'package.json', '.')" && \
+    npm install --prefer-offline --no-audit --no-fund && \
+    chmod -R 777 /opt/xania-cache
+
+# Create non-root user for security
+RUN groupadd -g 1000 sandboxgroup && \
+    useradd -u 1000 -g sandboxgroup -m -s /bin/bash sandboxuser
+
+# Prepare workspace directory
+WORKDIR /workspace
+RUN chown -R sandboxuser:sandboxgroup /workspace
+
+USER sandboxuser
+
+EXPOSE 8000
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/workspace"]
