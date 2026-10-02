@@ -12,9 +12,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Trivia — The full-stack AI app builder',
+  title: 'Blockhost Studio — The full-stack AI app builder',
   description:
-    'Describe your app and Trivia builds it: an AI agent that writes, verifies, and deploys full-stack applications inside isolated sandboxes. Free with your own API key.',
+    'Describe your app and Blockhost Studio builds it: an AI agent that writes, verifies, and deploys full-stack applications inside isolated sandboxes. Free with your own API key.',
 };
 
 export default function RootLayout({

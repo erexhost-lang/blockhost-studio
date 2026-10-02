@@ -54,7 +54,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Sparkles className="w-6 h-6 text-pink-500 fill-pink-500" />
             <span className="text-xl font-bold bg-gradient-to-r from-pink-500 via-rose-400 to-amber-300 bg-clip-text text-transparent">
-              Trivia
+              Blockhost Studio
             </span>
           </div>
 
@@ -101,7 +101,7 @@ export default function App() {
           </h1>
 
           <p className="text-lg sm:text-xl text-zinc-400 max-w-2xl mx-auto mt-6 leading-relaxed">
-            Trivia is the AI vibe-coding platform that transforms your ideas into clean React & Next.js applications. 
+            Blockhost Studio is the AI vibe-coding platform that transforms your ideas into clean React & Next.js applications. 
             0ms Vite instant refresh, full TypeScript, and 1-click cloud deployment.
           </p>
 
@@ -162,7 +162,7 @@ export default function App() {
       {/* Footer */}
       <footer className="border-t border-zinc-900 py-8 bg-zinc-950">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <p>© 2026 Trivia AI Inc. Built with React & Vite.</p>
+          <p>© 2026 Blockhost Studio. Built with React & Vite.</p>
         </div>
       </footer>
     </div>
@@ -501,7 +501,7 @@ export default function App() {
 
   const projects: Project[] = [
     {
-      title: "Trivia Vibe-Coding Studio",
+      title: "Blockhost Studio",
       description: "AI-driven full-stack application generator with real-time Vite HMR sandboxing and instant preview.",
       tags: ["React 18", "TypeScript", "Tailwind CSS", "Vite", "FastAPI"],
       github: "https://github.com",
@@ -766,14 +766,14 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-zinc-900 py-8 px-6 text-center text-xs text-zinc-500">
-        <p>© 2026 Developer Portfolio. Built with React, Vite & Tailwind CSS on Trivia.</p>
+        <p>© 2026 Developer Portfolio. Built with React, Vite & Tailwind CSS on Blockhost Studio.</p>
       </footer>
     </div>
   );
 }
 '''
 
-class TriviaFallbackChatModel(BaseChatModel):
+class StudioFallbackChatModel(BaseChatModel):
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         if messages and isinstance(messages[-1], ToolMessage):
             tool_msg = messages[-1]
@@ -816,7 +816,7 @@ class TriviaFallbackChatModel(BaseChatModel):
         # 3. Landing page requests
         elif any(w in human_text for w in ["landing", "trivia", "hero", "website", "home"]):
             msg = AIMessage(
-                content="Building a modern, responsive React landing page for Trivia in `src/App.tsx`...",
+                content="Building a modern, responsive React landing page in `src/App.tsx`...",
                 tool_calls=[{
                     "name": "write_file",
                     "args": {"file_path": "src/App.tsx", "content": TRIVIA_FALLBACK_LANDING_PAGE},
@@ -1678,7 +1678,7 @@ def build_graph(
                 llm_required = None
     else:
         # Robust Fallback Model when no API key is provided
-        llm_with_tools = TriviaFallbackChatModel()
+        llm_with_tools = StudioFallbackChatModel()
         llm_required = None
 
     _BUILD_INTENT_RE = re.compile(

@@ -116,7 +116,7 @@ class SandboxManager:
         # 1. Database & Environment Auto-Provisioning
         env_file = project_dir / ".env"
         if not env_file.exists():
-            env_file.write_text("VITE_APP_TITLE=Trivia App\nPORT=8000\n", encoding="utf-8")
+            env_file.write_text("VITE_APP_TITLE=Blockhost Studio App\nPORT=8000\n", encoding="utf-8")
 
         db_file = project_dir / "db.sqlite3"
         if not db_file.exists():
@@ -222,7 +222,7 @@ export default {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trivia App</title>
+    <title>Blockhost Studio App</title>
   </head>
   <body class="bg-zinc-950 text-white min-h-screen">
     <div id="root"></div>
@@ -280,7 +280,7 @@ export default function App() {
 
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            Welcome to Trivia
+            Welcome to Blockhost Studio
           </h1>
           <p className="text-sm text-zinc-400 mt-2 leading-relaxed">
             Your full-stack application is ready. Ask the AI assistant on the left to build features, design pages, or add logic.

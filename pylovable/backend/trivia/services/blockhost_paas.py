@@ -1,7 +1,7 @@
 """Authenticated Blockhost PaaS client (apps, projects, databases).
 
 All calls use the end-user Bearer token so ownership and billing gates
-apply to the same identity as Trivia / Tiaga.
+apply to the same identity as Blockhost Studio and the Blockhost CLI.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ async def blockhost_paas_request(
     url = f"{_api_base()}{path}"
     headers = {
         "Authorization": f"Bearer {token}",
-        "User-Agent": "Trivia-Paas/1.0",
+        "User-Agent": "BlockhostStudio-Paas/1.0",
     }
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:

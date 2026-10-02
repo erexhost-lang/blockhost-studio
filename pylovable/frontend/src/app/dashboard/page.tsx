@@ -140,7 +140,7 @@ export default function DashboardPage() {
           </div>
           <h3 className="text-xl font-bold text-white mb-2">No projects yet</h3>
           <p className="text-sm text-zinc-400 max-w-sm mb-6 leading-relaxed">
-            Create your first full-stack application. Trivia will scaffold a dedicated Docker sandbox and workspace in seconds.
+            Create your first full-stack application. Studio will scaffold a dedicated Docker sandbox and workspace in seconds.
           </p>
           <button
             onClick={() => setShowModal(true)}

@@ -64,7 +64,7 @@ export default function EditorTopBar({
             <Zap className="w-3.5 h-3.5 fill-current" />
           </div>
           <span className="font-extrabold text-sm tracking-tight text-white hidden sm:inline">
-            Trivia
+            Blockhost Studio
           </span>
         </div>
 

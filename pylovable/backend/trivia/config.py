@@ -8,7 +8,7 @@ _DEFAULT_DB_PATH = _PYLOVABLE_ROOT / "trivia.db"
 
 class Settings(BaseSettings):
     DATABASE_URL: str = f"sqlite+aiosqlite:///{_DEFAULT_DB_PATH}"
-    # Prefer JWT_SECRET; JWT_SECRET_KEY is accepted as an alias so Trivia and
+    # Prefer JWT_SECRET; JWT_SECRET_KEY is accepted as an alias so Blockhost Studio and
     # Blockhost can share one env value (`JWT_SECRET_KEY` on Blockhost).
     JWT_SECRET: str = "8c2f634c0376a44b487ef856e47e3f42"
     JWT_SECRET_KEY: Optional[str] = None
@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "gpt-4o"
     LLM_BASE_URL: Optional[str] = None
 
-    # When set, Trivia proxies signup/login/verify/google to Blockhost so one
-    # account works across Trivia, Blockhost, and Tiaga.
+    # When set, the Studio backend proxies signup/login/verify/google to Blockhost so one
+    # account works across Blockhost Studio, Blockhost Cloud, and the Blockhost CLI.
     BLOCKHOST_AUTH_URL: Optional[str] = None
     BLOCKHOST_API_URL: Optional[str] = None
 

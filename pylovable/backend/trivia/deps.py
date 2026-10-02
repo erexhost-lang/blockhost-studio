@@ -32,7 +32,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         user_id_raw = payload.get("sub")
         if user_id_raw is None:
             raise credentials_exception
-        # Blockhost tokens set type=access; legacy Trivia tokens omit type.
+        # Blockhost tokens set type=access; legacy pre-rebrand tokens omit type.
         token_type = payload.get("type")
         if token_type is not None and token_type != "access":
             raise credentials_exception

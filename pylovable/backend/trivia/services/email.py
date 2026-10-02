@@ -50,13 +50,13 @@ def send_email(*, to_email: str, subject: str, text_body: str) -> bool:
 def send_verification_email(*, to_email: str, name: str, otp: str) -> bool:
     body = (
         f"Hi {name},\n\n"
-        "Use this 6-digit verification code to complete your Trivia & BlockHost account verification:\n\n"
+        "Use this 6-digit verification code to complete your Blockhost account verification:\n\n"
         f"    {otp}\n\n"
         "This code will expire in 24 hours.\n\n"
-        "If you did not create or access a Trivia / BlockHost account, you can safely ignore this email.\n"
+        "If you did not create or access a Blockhost account, you can safely ignore this email.\n"
     )
     return send_email(
         to_email=to_email,
-        subject="Verify your Trivia & BlockHost Account",
+        subject="Verify your Blockhost account",
         text_body=body,
     )

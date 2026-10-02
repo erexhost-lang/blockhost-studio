@@ -146,7 +146,7 @@ export default function RegisterPage() {
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
             {step === 'register'
-              ? 'Get started with Trivia & Blockhost Cloud'
+              ? 'Get started with Blockhost Studio'
               : `Enter the 6-digit verification code sent to ${email}`}
           </p>
         </div>

@@ -170,7 +170,7 @@ function EditorMockup() {
               </div>
             </div>
             <div className="mt-3 rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-[10px] text-zinc-500">
-              Ask Trivia to build, edit, or fix…
+              Ask Studio to build, edit, or fix…
             </div>
           </div>
           {/* preview */}
@@ -248,11 +248,11 @@ export default function HomePage() {
           <h1 className="mx-auto max-w-3xl text-4xl font-semibold leading-[1.1] tracking-tight text-zinc-50 sm:text-6xl">
             Describe your app.
             <br />
-            <span className="text-zinc-400">Trivia builds it, runs it, ships it.</span>
+            <span className="text-zinc-400">Studio builds it, runs it, ships it.</span>
           </h1>
 
           <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
-            Trivia is an AI app builder for real work: an agent that plans, writes full-stack code,
+            Blockhost Studio is an AI app builder for real work: an agent that plans, writes full-stack code,
             verifies its own builds, and deploys to production — all inside an isolated sandbox you
             can inspect, export, and edit.
           </p>

@@ -1,8 +1,8 @@
 """Unified identity: Blockhost is the account source of truth.
 
-When BLOCKHOST_AUTH_URL (or BLOCKHOST_API_URL) is set, Trivia proxies auth
+When BLOCKHOST_AUTH_URL (or BLOCKHOST_API_URL) is set, Blockhost Studio proxies auth
 to Blockhost and mirrors the returned user into the local `users` table using
-the same UUID so JWTs work across Trivia, Blockhost, and Tiaga.
+the same UUID so JWTs work across Blockhost Studio, Blockhost Cloud, and the Blockhost CLI.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ async def blockhost_auth_request(
     timeout: float = 3.0,
 ) -> dict[str, Any]:
     url = f"{_auth_base()}{path}"
-    headers = {"User-Agent": "Trivia-Identity/1.0"}
+    headers = {"User-Agent": "BlockhostStudio/1.0"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
@@ -87,7 +87,7 @@ async def upsert_local_user_from_blockhost(
     *,
     access_token: str | None = None,
 ) -> User:
-    """Mirror a Blockhost user into Trivia's local users table (same UUID)."""
+    """Mirror a Blockhost user into the Studio local users table (same UUID)."""
     if not bh_user.get("id"):
         raise HTTPException(status_code=502, detail="Identity provider returned no user id")
 
@@ -105,7 +105,7 @@ async def upsert_local_user_from_blockhost(
         by_email = await db.execute(select(User).where(User.email == email))
         legacy = by_email.scalar_one_or_none()
         if legacy is not None and legacy.id != user_id:
-            # Re-home Trivia resources onto the canonical Blockhost user id.
+            # Re-home Studio resources onto the canonical Blockhost user id.
             await db.execute(
                 update(Project).where(Project.owner_id == legacy.id).values(owner_id=user_id)
             )

@@ -22,7 +22,7 @@ router = APIRouter(prefix="/preview", tags=["preview"])
 def _preview_interceptor_script(prefix: str) -> str:
     """
     Injected into sandboxed HTML so absolute URLs (fetch/XHR/history/<a>)
-    stay under /preview/{id}/ instead of escaping to the Trivia host root.
+    stay under /preview/{id}/ instead of escaping to the Studio host root.
     Also posts navigation events to the parent editor address bar.
     """
     # prefix is a trusted path we generate ourselves (UUID project id).
@@ -35,7 +35,7 @@ def _preview_interceptor_script(prefix: str) -> str:
   function shouldRewrite(pathname) {{
     if (!pathname || typeof pathname !== 'string') return false;
     if (pathname.startsWith(PREFIX + '/') || pathname === PREFIX) return false;
-    // Never rewrite Trivia host control APIs from the parent app.
+    // Never rewrite Studio host control APIs from the parent app.
     if (pathname.startsWith('/api/projects') || pathname.startsWith('/api/auth')) return false;
     return pathname.startsWith('/');
   }}

@@ -528,7 +528,7 @@ async def get_project_logs(
 class GitHubPushRequest(BaseModel):
     github_token: str
     repo_name: Optional[str] = None
-    commit_message: Optional[str] = "Update from Trivia Studio"
+    commit_message: Optional[str] = "Update from Blockhost Studio"
     private: bool = True
 
 
@@ -558,7 +558,7 @@ async def push_to_github(
         "Authorization": f"Bearer {clean_token}",
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Trivia-Studio/1.0",
+        "User-Agent": "BlockhostStudio/1.0",
     }
 
     # Determine target repo name
@@ -659,7 +659,7 @@ async def push_to_github(
 
         # 6. Create commit
         commit_payload = {
-            "message": payload.commit_message or "Update from Trivia Studio",
+            "message": payload.commit_message or "Update from Blockhost Studio",
             "tree": new_tree_sha,
             "parents": [parent_commit] if parent_commit else [],
         }
@@ -993,7 +993,7 @@ async def provision_blockhost_postgres(
         db_name_out = data.get("db_name") or db_name
         db_user_out = data.get("db_username") or db_user
 
-        # If an app already exists for this Trivia project, inject DATABASE_URL on Blockhost.
+        # If an app already exists for this Studio project, inject DATABASE_URL on Blockhost.
         if database_id and project.blockhost_deployment_id:
             try:
                 await connect_database_to_app(

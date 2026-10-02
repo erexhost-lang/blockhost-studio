@@ -49,7 +49,7 @@ export default function Footer() {
               <span className="flex h-7 w-7 items-center justify-center rounded-md bg-pink-500 text-white">
                 <Zap className="h-4 w-4 fill-current" />
               </span>
-              <span className="text-[15px] font-semibold tracking-tight text-zinc-100">Trivia</span>
+              <span className="text-[15px] font-semibold tracking-tight text-zinc-100">Studio</span>
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-zinc-500">
               The full-stack AI app builder. Describe what you want, watch it build in an isolated
@@ -91,7 +91,7 @@ export default function Footer() {
 
         <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-zinc-800/60 pt-6 sm:flex-row sm:items-center">
           <p className="text-xs text-zinc-600">
-            © {new Date().getFullYear()} Trivia Platform. All rights reserved.
+            © {new Date().getFullYear()} Blockhost. All rights reserved.
           </p>
           <p className="text-xs text-zinc-600">
             Built with Next.js, FastAPI, and Docker sandboxes.

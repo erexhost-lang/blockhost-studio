@@ -68,7 +68,7 @@ DEFAULT_WORKSPACE_EXCLUDE_PATTERNS = [
     ".vscode/**",
     ".DS_Store",
     "Thumbs.db",
-    # Trivia runtime artifacts
+    # Studio runtime artifacts
     "sandbox.log",
     "sandbox.log.*",
     # Build artifacts matched anywhere EXCEPT .xania/web (see module docstring)

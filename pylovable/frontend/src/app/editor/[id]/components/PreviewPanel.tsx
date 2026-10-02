@@ -124,7 +124,7 @@ export default function PreviewPanel({
               key={previewKey}
               ref={iframeRef}
               src={iframeSrc}
-              title="Trivia Application Preview"
+              title="Application Preview"
               onLoad={() => setIsLoading(false)}
               className="w-full h-full border-none bg-white"
               sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"

@@ -1,4 +1,4 @@
-# 🎨 Trivia (PyLovable)
+# 🎨 Blockhost Studio
 
 > **The Fullstack Python Vibe-Coding Platform**  
 > *Turn natural language prompts into live, interactive Python web apps in seconds.*
@@ -7,13 +7,13 @@
 
 ## 🌟 Overview
 
-**Trivia** is an AI-powered application generation platform built specifically for Python developers. Inspired by Lovable and v0, Trivia enables developers and non-technical creators to describe an app idea and watch it generate, run, and preview in real-time within an isolated Docker sandbox.
+**Blockhost Studio** is an AI-powered application generation platform built specifically for Python developers. Inspired by Lovable and v0, Blockhost Studio enables developers and non-technical creators to describe an app idea and watch it generate, run, and preview in real-time within an isolated Docker sandbox.
 
 - ⚡ **Instant Python Web Apps**: Built on the lightweight, reactive **Xania** Python fullstack framework with Tailwind CSS and Alpine.js.
 - 🐳 **Docker Sandboxing**: Every generated project runs in an isolated container with its own port binding, resource limits (CPU/RAM/PIDs), and live file-sync.
 - 🔐 **Unified Identity (SSO)**: Shares a unified PostgreSQL `users` table with **Blockhost Cloud PaaS** and **Tiaga CLI** with Argon2 password hashing and 6-digit email OTP verification.
 - ☁️ **One-Click Deployments**: Directly deploys to Blockhost PaaS (`blockhost.toml`) with automated Let's Encrypt SSL via Caddy.
-- 💻 **Terminal Pairing**: Pull and refine any Trivia project locally using `tiaga pull` and `tiaga dev`.
+- 💻 **Terminal Pairing**: Pull and refine any Blockhost Studio project locally using `tiaga pull` and `tiaga dev`.
 
 ---
 
@@ -49,13 +49,13 @@
 
 ## 🔐 Unified Authentication & Email Verification
 
-Trivia, **Blockhost**, and **Tiaga CLI** share one identity:
+Blockhost Studio, **Blockhost**, and **Tiaga CLI** share one identity:
 
-1. **Blockhost is the account source of truth** — set `BLOCKHOST_AUTH_URL` so Trivia proxies `/api/auth/*` (signup, login, verify, google) to Blockhost.
-2. **Same user UUID everywhere** — on login, Trivia mirrors the Blockhost user into its local `users` table with the identical `id`.
+1. **Blockhost is the account source of truth** — set `BLOCKHOST_AUTH_URL` so Blockhost Studio proxies `/api/auth/*` (signup, login, verify, google) to Blockhost.
+2. **Same user UUID everywhere** — on login, Blockhost Studio mirrors the Blockhost user into its local `users` table with the identical `id`.
 3. **Shared JWT** — both services verify HS256 tokens signed with the same secret (`JWT_SECRET` / `JWT_SECRET_KEY`), claims `sub` (user id) + `type: access`.
-4. **Tiaga** — `tiaga login` talks to Trivia (or Blockhost `/api/auth/me`); one token works for both.
-5. **Owned deploys & DBs** — Trivia Deploy / Provision Postgres call Blockhost `/api/projects`, `/api/apps`, `/api/databases` with the **user's Bearer token** (no system tokens). Linked IDs are stored on the Trivia project.
+4. **Tiaga** — `tiaga login` talks to Blockhost Studio (or Blockhost `/api/auth/me`); one token works for both.
+5. **Owned deploys & DBs** — Blockhost Studio Deploy / Provision Postgres call Blockhost `/api/projects`, `/api/apps`, `/api/databases` with the **user's Bearer token** (no system tokens). Linked IDs are stored on the Blockhost Studio project.
 6. **Password Security** — Argon2id via `pwdlib` on Blockhost (source of truth when unified).
 7. **6-Digit Email OTP** — verification is issued by Blockhost when unified.
 

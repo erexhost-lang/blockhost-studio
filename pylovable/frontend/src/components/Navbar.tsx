@@ -45,7 +45,7 @@ export default function Navbar() {
               <Zap className="h-4 w-4 fill-current" />
             </span>
             <span className="text-[15px] font-semibold tracking-tight text-zinc-100">
-              Trivia
+              Blockhost Studio
             </span>
           </Link>
 

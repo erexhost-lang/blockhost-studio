@@ -1,6 +1,6 @@
 """Credit endpoints proxied to Blockhost, which owns the balance.
 
-Trivia's JWTs share Blockhost's secret and user UUIDs (unified identity), so
+The Studio backend's JWTs share Blockhost's secret and user UUIDs (unified identity), so
 the incoming Authorization header authenticates the same user on Blockhost.
 """
 

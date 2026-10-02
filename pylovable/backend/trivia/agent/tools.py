@@ -303,7 +303,7 @@ def create_workspace_tools(workspace_path: str):
     def execute_sql(sql_query: str) -> str:
         """Executes a SQL query against the project's local SQLite database ('db.sqlite3').
         Supports CREATE TABLE, INSERT, UPDATE, DELETE, SELECT, etc.
-        Any tables created or modified here are instantly viewable in the Trivia Database Studio tab."""
+        Any tables created or modified here are instantly viewable in the Studio Database tab."""
         try:
             db_path = base_dir / "db.sqlite3"
             import sqlite3

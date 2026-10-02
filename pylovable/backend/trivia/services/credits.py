@@ -1,6 +1,6 @@
 """Credit settlement: Blockhost is the source of truth for platform AI spend.
 
-Trivia counts tokens during a prompt run (agent/graph.py), then settles the
+Blockhost Studio counts tokens during a prompt run (agent/graph.py), then settles the
 cost against Blockhost's /api/internal/credits/spend once per prompt. When
 Blockhost is unreachable the spend is queued in pending_credit_spends and a
 background task retries until Blockhost confirms — a transient outage must
@@ -43,7 +43,7 @@ def _headers() -> dict[str, str]:
     return {
         "Authorization": f"Bearer {settings.BLOCKHOST_INTERNAL_TOKEN}",
         "Content-Type": "application/json",
-        "User-Agent": "Trivia-Credits/1.0",
+        "User-Agent": "BlockhostStudio/1.0",
     }
 
 

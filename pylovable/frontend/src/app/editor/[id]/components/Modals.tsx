@@ -102,7 +102,7 @@ export function CheckpointsModal({
             </div>
           ) : versions.length === 0 ? (
             <div className="text-center py-10 text-xs text-zinc-500">
-              No checkpoints recorded yet. Prompting Trivia automatically creates snapshots.
+              No checkpoints recorded yet. Prompting Studio automatically creates snapshots.
             </div>
           ) : (
             versions.map((ver) => (

@@ -147,7 +147,7 @@ export default function LoginPage() {
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
             {step === 'login'
-              ? 'Sign in to your Trivia vibe-coding workspace'
+              ? 'Sign in to your Blockhost Studio workspace'
               : `Enter the 6-digit verification code sent to ${email}`}
           </p>
         </div>

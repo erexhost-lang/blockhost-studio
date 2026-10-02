@@ -10,7 +10,7 @@ const TIERS = [
     name: 'Free',
     price: '$0',
     period: 'forever',
-    tagline: 'Everything in Trivia, powered by your own keys.',
+    tagline: 'Everything in Studio, powered by your own keys.',
     cta: 'Start building',
     ctaHref: '/register',
     featured: false,
@@ -47,12 +47,12 @@ const TIERS = [
     period: '',
     tagline: 'For studios and teams shipping client work.',
     cta: 'Contact us',
-    ctaHref: 'mailto:hello@trivia.dev?subject=Trivia%20Team%20plan',
+    ctaHref: 'mailto:hello@blockhost.io?subject=Blockhost%20Studio%20Team%20plan',
     featured: false,
     features: [
       'Everything in Pro',
       'Centralized billing and pooled credits',
-      'Shared identity across Trivia, Blockhost, and Tiaga CLI',
+      'Shared identity across Blockhost Studio, Blockhost Cloud, and Blockhost CLI',
       'Higher sandbox limits',
       'Priority support and onboarding',
     ],
@@ -80,11 +80,11 @@ const COMPARISON: { feature: string; free: boolean | string; pro: boolean | stri
 const FAQS = [
   {
     q: 'What are credits?',
-    a: 'Credits are Trivia\'s platform currency for AI usage: 1 credit = $0.01 USD. When a prompt runs on platform-hosted models, we meter the exact input and output tokens the model consumed and deduct the matching cost from your balance — a typo fix costs a fraction of a cent, a full app build costs what it actually used.',
+    a: 'Credits are Blockhost Studio\'s platform currency for AI usage: 1 credit = $0.01 USD. When a prompt runs on platform-hosted models, we meter the exact input and output tokens the model consumed and deduct the matching cost from your balance — a typo fix costs a fraction of a cent, a full app build costs what it actually used.',
   },
   {
     q: 'Why bring your own key?',
-    a: 'It keeps Trivia free and your costs transparent — you pay your model provider directly at their rates, with no markup. Your key is stored in your browser, sent only with your own requests, and scrubbed from all logs and chat streams.',
+    a: 'It keeps Studio free and your costs transparent — you pay your model provider directly at their rates, with no markup. Your key is stored in your browser, sent only with your own requests, and scrubbed from all logs and chat streams.',
   },
   {
     q: 'Which models can I use on the Free plan?',
@@ -213,7 +213,7 @@ export default function PricingPage() {
             Top up with credit packs
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-center text-sm text-zinc-400">
-            Prepaid packs never expire and work across Trivia, Blockhost, and the Tiaga CLI. If a
+            Prepaid packs never expire and work across Blockhost Studio, Blockhost Cloud, and Blockhost CLI. If a
             pack shows as unavailable, we haven&apos;t switched on payments yet.
           </p>
           {buyError && (
@@ -315,7 +315,7 @@ export default function PricingPage() {
               <div>
                 <div className="font-semibold text-zinc-200">One balance, three products</div>
                 <p className="mt-1">
-                  Credits are shared across Trivia, Blockhost PaaS, and the Tiaga CLI through the
+                  Credits are shared across Blockhost Studio, Blockhost Cloud, and Blockhost CLI through the
                   unified identity system.
                 </p>
               </div>

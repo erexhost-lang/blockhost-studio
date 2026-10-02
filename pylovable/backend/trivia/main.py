@@ -77,7 +77,7 @@ async def lifespan(app: FastAPI):
     except asyncio.CancelledError:
         pass
 
-app = FastAPI(title="Trivia API", lifespan=lifespan)
+app = FastAPI(title="Blockhost Studio API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
