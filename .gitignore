@@ -29,7 +29,14 @@ workspaces/
 
 # Database
 *.db
+*.db-shm
+*.db-wal
+*.sqlite
 *.sqlite3
+
+# Local aliases / symlinks
+/pylovable
+/blockhost studio
 
 # Docker
 docker/wheels/
@@ -53,3 +60,8 @@ out/
 
 # Tooling
 .zcode/
+
+# Snapshot blobs & agent storage (user content — never commit)
+snapshots/
+agent_storage/
+*.db.backup-*
