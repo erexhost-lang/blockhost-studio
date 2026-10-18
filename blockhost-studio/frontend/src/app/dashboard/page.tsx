@@ -48,7 +48,6 @@ export default function DashboardPage() {
   const consumeDraftPrompt = async () => {
     const draft = sessionStorage.getItem('studio_draft_prompt');
     if (!draft) return;
-    sessionStorage.removeItem('studio_draft_prompt');
     try {
       const name = draft.split(/[.!?\n]/)[0].slice(0, 60) || 'New project';
       const proj = await apiFetch<Project>('/api/projects/', {
@@ -59,7 +58,9 @@ export default function DashboardPage() {
         window.location.assign(`/editor/${proj.id}`);
         return;
       }
+      sessionStorage.removeItem('studio_draft_prompt');
     } catch {
+      sessionStorage.removeItem('studio_draft_prompt');
       // fall through to the normal dashboard view
     }
   };

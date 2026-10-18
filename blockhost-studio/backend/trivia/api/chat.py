@@ -4,12 +4,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import List, Optional
 from collections import deque
+from pathlib import Path
 from pydantic import BaseModel
 import uuid
 import json
 import asyncio
 import time
 import logging
+
+from backend.trivia.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -54,11 +57,18 @@ def redact_sensitive_tokens(text: str) -> str:
         scrubbed = pattern.sub(replacement, scrubbed)
     return scrubbed
 
-def _select_optimal_model(requested_model: Optional[str], message_text: str) -> Optional[str]:
+def _select_optimal_model(requested_model: Optional[str], prompt: str, history_len: int = 0) -> str:
     """Smart routing: routes cosmetic/small tweak prompts to fast models, and full app builds to frontier models."""
-    if requested_model:
-        return requested_model
-    msg_lower = message_text.lower().strip()
+    if requested_model and requested_model.strip().lower() not in ("", "auto"):
+        return requested_model.strip()
+    default_model = getattr(settings, "LLM_MODEL", "openai/gpt-4o") or "openai/gpt-4o"
+    use_openrouter = (
+        "/" in default_model
+        or "openrouter.ai" in (getattr(settings, "LLM_BASE_URL", "") or "").lower()
+        or (getattr(settings, "OPENAI_API_KEY", "") or "").startswith("sk-or-")
+        or bool(getattr(settings, "BLOCKHOST_API_URL", None))
+    )
+    msg_lower = (prompt or "").lower().strip()
     # Fast lightweight tweak heuristics
     is_tweak = len(msg_lower) < 160 and any(
         kw in msg_lower for kw in [
@@ -67,8 +77,8 @@ def _select_optimal_model(requested_model: Optional[str], message_text: str) -> 
         ]
     )
     if is_tweak:
-        return "gpt-4o-mini"
-    return "gpt-4o"
+        return "openai/gpt-4o-mini" if use_openrouter else "gpt-4o-mini"
+    return default_model
 
 from backend.trivia.deps import get_db, get_current_user
 from backend.trivia.services.rate_limit import check_rate_limit
@@ -77,7 +87,14 @@ from backend.trivia.db.models import Project, User, Message, Version
 from backend.trivia.schemas.projects import MessageResponse
 from backend.trivia.agent.graph import build_graph, strip_leaked_blocks
 from backend.trivia.sandbox.manager import sandbox_manager
-from backend.trivia.services.credits import CreditSpendError, fetch_blockhost_balance, settle_spend
+from backend.trivia.services.credits import (
+    CreditSpendError,
+    fetch_blockhost_balance,
+    fetch_user_openrouter_key,
+    meter_prompt,
+    settle_spend,
+    sync_user_openrouter_usage,
+)
 from backend.trivia.services.snapshot_store import SnapshotCapError, snapshot_store
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langgraph.errors import GraphRecursionError
@@ -151,8 +168,24 @@ class _StreamMask:
                 return keep
         return 0
 
+class UploadedAssetItem(BaseModel):
+    filename: str
+    web_path: str
+    mime_type: Optional[str] = None
+
+class TargetElementInfo(BaseModel):
+    tag: str
+    id: Optional[str] = None
+    className: Optional[str] = None
+    text: Optional[str] = None
+    html: Optional[str] = None
+    selector: Optional[str] = None
+
 class ChatRequest(BaseModel):
     message: str
+    images: Optional[List[str]] = None
+    uploaded_assets: Optional[List[UploadedAssetItem]] = None
+    target_element: Optional[TargetElementInfo] = None
     api_key: Optional[str] = None
     model: Optional[str] = None
     base_url: Optional[str] = None
@@ -180,21 +213,6 @@ async def get_messages(
     )
     result = await db.execute(messages_query)
     return result.scalars().all()
-
-@router.get("/{project_id}/logs")
-async def get_logs(
-    project_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Retrieve runtime sandbox logs for a project."""
-    project_query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
-    project = (await db.execute(project_query)).scalar_one_or_none()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    logs = sandbox_manager.get_sandbox_logs(str(project_id))
-    return {"logs": logs}
 
 @router.post("/{project_id}/restart")
 async def restart_project_sandbox(
@@ -227,18 +245,21 @@ async def chat(
     # 0. Rate limiting & pre-flight credit check
     _check_rate_limit(current_user.id)
 
-    if not request.api_key and not request.base_url:
-        # Blockhost is the source of truth; fall back to the local cache when
-        # it is briefly unreachable so a blip never blocks a paid user.
-        bh_balance = await fetch_blockhost_balance(current_user.id)
-        balance = bh_balance if bh_balance is not None else (current_user.blockcoin_balance or 0)
-        if balance <= 0:
+    is_byok = bool(request.api_key or request.base_url)
+    chosen_model = _select_optimal_model(request.model, request.message)
+
+    if not is_byok:
+        try:
+            await meter_prompt(
+                user_id=current_user.id,
+                model=chosen_model,
+                is_byok=False,
+                byok_key=None,
+            )
+        except CreditSpendError as err:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=(
-                    "Insufficient credits. Top up your balance on Blockhost, "
-                    "or configure your personal API key or custom endpoint in LLM Settings."
-                )
+                detail=str(err) or "AI credits exhausted. Top up $6 for 500 credits or switch to a local BYOK key in bh.",
             )
 
     # 1. Verify project
@@ -269,16 +290,60 @@ async def chat(
     # Build clean alternating history for the agent to avoid consecutive same-role ChatML corruption
     all_msgs = list(past_db_messages) + [user_msg]
     langchain_messages = []
+
+    # Gather available uploaded assets from workspace and request
+    asset_info_lines = []
+    seen_asset_paths = set()
+    if request.uploaded_assets:
+        for a in request.uploaded_assets:
+            if a.web_path not in seen_asset_paths:
+                seen_asset_paths.add(a.web_path)
+                asset_info_lines.append(f"- `{a.filename}` -> Web path: `{a.web_path}`")
+    try:
+        disk_uploads = Path(project.workspace_path) / "public" / "uploads"
+        if disk_uploads.is_dir():
+            for f in sorted(disk_uploads.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+                web_p = f"/uploads/{f.name}"
+                if f.is_file() and not f.name.startswith(".") and web_p not in seen_asset_paths:
+                    seen_asset_paths.add(web_p)
+                    asset_info_lines.append(f"- `{f.name}` -> Web path: `{web_p}`")
+    except Exception:
+        pass
+
+    extra_user_context = ""
+    if asset_info_lines:
+        extra_user_context += (
+            "\n\n[USER-UPLOADED ASSETS IN WORKSPACE `public/uploads/`]:\n"
+            + "\n".join(asset_info_lines[:15])
+            + "\n(To display or replace images with these assets in React, use `<img src=\"/uploads/...\" alt=\"...\" />`.)"
+        )
+    if request.target_element:
+        el = request.target_element
+        extra_user_context += (
+            f"\n\n[USER TARGETED ELEMENT IN LIVE PREVIEW]:\n"
+            f"- HTML Tag: <{el.tag}>\n"
+            f"- Text Snippet: {el.text or '(empty)'}\n"
+            f"- CSS Classes: {el.className or '(none)'}\n"
+            f"- Element HTML: {el.html or el.selector or '(unspecified)'}\n"
+            f"(Instruction: Focus your edits surgically on modifying this specific UI element or its component.)"
+        )
+
     for msg in all_msgs:
         content = (msg.content or "").strip()
         if not content:
             continue
         if msg.role == "user":
-            if langchain_messages and isinstance(langchain_messages[-1], HumanMessage):
+            user_turn_content = content + (extra_user_context if msg == user_msg else "")
+            if msg == user_msg and request.images:
+                multi_content = [{"type": "text", "text": user_turn_content}]
+                for img in request.images:
+                    multi_content.append({"type": "image_url", "image_url": {"url": img}})
+                langchain_messages.append(HumanMessage(content=multi_content))
+            elif langchain_messages and isinstance(langchain_messages[-1], HumanMessage):
                 # If there were multiple consecutive user prompts (e.g. unreplied or retried), use the latest
-                langchain_messages[-1] = HumanMessage(content=content)
+                langchain_messages[-1] = HumanMessage(content=user_turn_content)
             else:
-                langchain_messages.append(HumanMessage(content=content))
+                langchain_messages.append(HumanMessage(content=user_turn_content))
         elif msg.role == "assistant":
             if langchain_messages and isinstance(langchain_messages[-1], AIMessage):
                 langchain_messages[-1] = AIMessage(content=langchain_messages[-1].content + "\n\n" + content)
@@ -286,12 +351,26 @@ async def chat(
                 langchain_messages.append(AIMessage(content=content))
 
     # 4. Build graph for this workspace with smart model routing
-    chosen_model = _select_optimal_model(request.model, request.message)
+    chosen_model = _select_optimal_model(request.model, request.message, len(past_db_messages))
+    active_api_key = request.api_key
+    active_base_url = request.base_url
+    is_byok = bool(request.api_key or request.base_url)
+    used_user_or_key = False
+
+    # When the user didn't bring their own key (BYOK), fetch their dedicated provisioned OpenRouter key
+    if not is_byok:
+        or_key_info = await fetch_user_openrouter_key(current_user.id)
+        if or_key_info and or_key_info.get("api_key"):
+            active_api_key = or_key_info["api_key"]
+            active_base_url = or_key_info.get("base_url") or "https://openrouter.ai/api/v1"
+            used_user_or_key = True
+
     graph = build_graph(
         project.workspace_path,
-        api_key=request.api_key,
+        api_key=active_api_key,
         model=chosen_model,
-        base_url=request.base_url,
+        base_url=active_base_url,
+        is_byok=is_byok,
     )
     
     # 5. Create SSE Stream generator
@@ -494,6 +573,7 @@ async def chat(
                 prompt_tokens = int(usage_totals.get("prompt_tokens") or 0)
                 completion_tokens = int(usage_totals.get("completion_tokens") or 0)
                 has_usage = prompt_tokens or completion_tokens
+                actual_model = usage_totals.get("actual_model") or chosen_model
 
                 ai_msg = Message(
                     project_id=project_id,
@@ -501,7 +581,7 @@ async def chat(
                     content=final_content,
                     tool_calls={"activities": tool_activities} if tool_activities else None,
                     token_usage=(
-                        {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "model": chosen_model}
+                        {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "model": actual_model}
                         if has_usage
                         else None
                     ),
@@ -510,13 +590,20 @@ async def chat(
 
                 # Settle the platform credit spend with Blockhost (source of
                 # truth). BYOK requests carry their own key and are never
-                # metered. On transient Blockhost failures settle_spend queues
-                # the spend for the background retry loop.
-                if not request.api_key and not request.base_url and has_usage:
+                # metered. When a dedicated user OpenRouter key was used, sync
+                # OpenRouter usage instead of double-billing via settle_spend.
+                if used_user_or_key:
+                    try:
+                        sync_res = await sync_user_openrouter_usage(current_user.id)
+                        if sync_res and sync_res.get("balance") is not None:
+                            current_user.blockcoin_balance = int(sync_res["balance"])
+                    except Exception as exc:
+                        logger.warning("OpenRouter usage sync failed for user %s: %s", current_user.id, exc)
+                elif not is_byok and has_usage:
                     try:
                         await settle_spend(
                             user_id=current_user.id,
-                            model=chosen_model,
+                            model=actual_model,
                             prompt_tokens=prompt_tokens,
                             completion_tokens=completion_tokens,
                             idempotency_key=f"trivia-{uuid.uuid4().hex}",
@@ -583,6 +670,11 @@ async def chat(
                     "⚠️ **Rate Limit or Quota Exceeded**: Your LLM provider returned HTTP 429.\n\n"
                     "Please check your billing and quota limits on your provider's dashboard."
                 )
+            elif "Key limit exceeded" in err_str or "403" in err_str:
+                error_msg = (
+                    "⚠️ **Credit Balance Exhausted**: Your Blockhost credit limit has been reached.\n\n"
+                    "Please top up your credits on Blockhost, or configure your personal API key in **Window > Configure LLM...**."
+                )
             else:
                 # Never echo raw exception text to the client — provider errors
                 # can embed internal paths, model endpoints, or key fragments.
@@ -598,8 +690,7 @@ async def chat(
             else:
                 final_content = error_msg
 
-            # Stream error directly to user as a token and error event
-            yield await sse_format({"type": "token", "content": f"\n\n{error_msg}" if assistant_text_chunks else error_msg})
+            # Stream error event to user (avoid duplicating as both token and error)
             yield await sse_format({"type": "error", "content": error_msg})
 
             # CRITICAL: Always persist assistant error message to DB so it doesn't vanish on fetchMessages()!

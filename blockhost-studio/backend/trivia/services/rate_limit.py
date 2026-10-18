@@ -19,6 +19,7 @@ from backend.trivia.services.runtime_limits import get_redis
 logger = logging.getLogger(__name__)
 
 _local_buckets: dict[str, deque[float]] = {}
+_local_cooldowns: dict[str, float] = {}
 _DISABLED_UNTIL = 0.0
 
 
@@ -77,3 +78,59 @@ def check_rate_limit(key: str, *, limit: int, window_seconds: int) -> None:
     if len(bucket) >= limit:
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Please slow down.")
     bucket.append(time.monotonic())
+
+
+def check_cooldown(key: str, *, cooldown_seconds: int = 120) -> None:
+    """Enforce a strict cooldown between operations (e.g. deployments).
+
+    Raises HTTP 429 with remaining seconds in detail and Retry-After header.
+    """
+    now = time.time()
+    r = get_redis()
+    if r is not None:
+        try:
+            redis_key = f"studio:cooldown:{key}"
+            ttl = r.ttl(redis_key)
+            if ttl > 0:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Deployment cooldown active. Please wait {ttl}s before deploying again.",
+                    headers={"Retry-After": str(ttl)},
+                )
+            r.set(redis_key, "1", ex=cooldown_seconds)
+            return
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.warning("Redis cooldown failed (%s); using in-process fallback", e)
+
+    # In-process fallback
+    last = _local_cooldowns.get(key)
+    if last is not None:
+        elapsed = now - last
+        if elapsed < cooldown_seconds:
+            remaining = int(cooldown_seconds - elapsed) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"Deployment cooldown active. Please wait {remaining}s before deploying again.",
+                headers={"Retry-After": str(remaining)},
+            )
+    _local_cooldowns[key] = now
+
+
+def get_cooldown_remaining(key: str, cooldown_seconds: int = 120) -> int:
+    """Get remaining seconds for a cooldown key, or 0 if inactive."""
+    r = get_redis()
+    if r is not None:
+        try:
+            redis_key = f"studio:cooldown:{key}"
+            ttl = r.ttl(redis_key)
+            return max(0, int(ttl)) if ttl > 0 else 0
+        except Exception:
+            pass
+
+    last = _local_cooldowns.get(key)
+    if last is not None:
+        remaining = int(cooldown_seconds - (time.time() - last))
+        return max(0, remaining)
+    return 0

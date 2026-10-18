@@ -82,6 +82,12 @@ def _preview_interceptor_script(prefix: str) -> str:
 <script>
 (function () {{
   const PREFIX = {prefix!r};
+  let TARGET_ORIGIN = '*';
+  try {{
+    if (document.referrer) {{
+      TARGET_ORIGIN = new URL(document.referrer).origin;
+    }}
+  }} catch (e) {{}}
 
   function shouldRewrite(pathname) {{
     if (!pathname || typeof pathname !== 'string') return false;
@@ -107,7 +113,10 @@ def _preview_interceptor_script(prefix: str) -> str:
 
   function notifyParent() {{
     try {{
-      const path = window.location.pathname + window.location.search + window.location.hash;
+      const sp = new URLSearchParams(window.location.search);
+      sp.delete('pt');
+      const cleanQs = sp.toString() ? '?' + sp.toString() : '';
+      const path = window.location.pathname + cleanQs + window.location.hash;
       // Strip the preview prefix so the address bar shows the app-relative path.
       let appPath = path;
       if (appPath === PREFIX || appPath === PREFIX + '/') {{
@@ -120,7 +129,7 @@ def _preview_interceptor_script(prefix: str) -> str:
         projectId: PREFIX.split('/').pop(),
         path: appPath,
         fullPath: path
-      }}, '*');
+      }}, TARGET_ORIGIN);
     }} catch (e) {{}}
   }}
 
@@ -201,6 +210,122 @@ def _preview_interceptor_script(prefix: str) -> str:
     Object.assign(PatchedWS, OrigWS);
     window.WebSocket = PatchedWS;
   }}
+
+  try {{
+    if (window.location.search.includes('pt=')) {{
+      const u = new URL(window.location.href);
+      u.searchParams.delete('pt');
+      window.history.replaceState({{}}, document.title, u.pathname + (u.search ? u.search : '') + u.hash);
+    }}
+  }} catch (e) {{}}
+
+  window.addEventListener('error', function(event) {{
+    try {{
+      parent.postMessage({{
+        type: 'trivia-preview-error',
+        projectId: PREFIX.split('/').pop(),
+        message: event.message || (event.error && event.error.message) || 'Unknown runtime error'
+      }}, TARGET_ORIGIN);
+    }} catch(e) {{}}
+  }});
+  window.addEventListener('unhandledrejection', function(event) {{
+    try {{
+      parent.postMessage({{
+        type: 'trivia-preview-error',
+        projectId: PREFIX.split('/').pop(),
+        message: (event.reason && (event.reason.message || event.reason.stack)) || String(event.reason)
+      }}, TARGET_ORIGIN);
+    }} catch(e) {{}}
+  }});
+
+  // --- Click-to-Inspect Visual Element Selector ---
+  let isInspectMode = false;
+  let inspectOverlay = null;
+  let inspectLabel = null;
+
+  function ensureInspectElements() {{
+    if (!inspectOverlay) {{
+      inspectOverlay = document.createElement('div');
+      inspectOverlay.id = '__studio_inspect_overlay';
+      inspectOverlay.style.cssText = 'position:fixed;pointer-events:none;z-index:999999;border:2px solid #ec4899;background:rgba(236,72,153,0.12);border-radius:6px;transition:all 0.05s ease;display:none;box-sizing:border-box;';
+      
+      inspectLabel = document.createElement('div');
+      inspectLabel.style.cssText = 'position:absolute;top:-24px;left:0;background:#be185d;color:white;font-family:monospace;font-size:11px;font-weight:bold;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none;box-shadow:0 2px 5px rgba(0,0,0,0.3);';
+      inspectOverlay.appendChild(inspectLabel);
+      document.documentElement.appendChild(inspectOverlay);
+    }}
+  }}
+
+  function updateInspectOverlay(target) {{
+    if (!isInspectMode || !target || target === inspectOverlay || (inspectOverlay && inspectOverlay.contains(target))) return;
+    ensureInspectElements();
+    const rect = target.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    inspectOverlay.style.display = 'block';
+    inspectOverlay.style.top = rect.top + 'px';
+    inspectOverlay.style.left = rect.left + 'px';
+    inspectOverlay.style.width = rect.width + 'px';
+    inspectOverlay.style.height = rect.height + 'px';
+    const tag = target.tagName.toLowerCase();
+    const cls = target.className && typeof target.className === 'string' ? '.' + target.className.trim().split(/\\s+/)[0] : '';
+    inspectLabel.textContent = '<' + tag + (cls.length > 20 ? cls.slice(0, 20) + '...' : cls) + '>';
+    if (rect.top < 26) {{
+      inspectLabel.style.top = '4px';
+    }} else {{
+      inspectLabel.style.top = '-24px';
+    }}
+  }}
+
+  window.addEventListener('message', function(e) {{
+    if (e.data && e.data.type === 'trivia-set-inspect-mode') {{
+      isInspectMode = Boolean(e.data.enabled);
+      if (!isInspectMode && inspectOverlay) {{
+        inspectOverlay.style.display = 'none';
+      }}
+    }}
+  }});
+
+  document.addEventListener('mouseover', function(e) {{
+    if (!isInspectMode) return;
+    updateInspectOverlay(e.target);
+  }}, true);
+
+  document.addEventListener('click', function(e) {{
+    if (!isInspectMode) return;
+    const target = e.target;
+    if (!target || target === inspectOverlay || (inspectOverlay && inspectOverlay.contains(target))) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const tag = target.tagName.toLowerCase();
+    const id = target.id || '';
+    const className = typeof target.className === 'string' ? target.className : '';
+    const text = (target.innerText || target.textContent || '').trim().slice(0, 150);
+    const html = (target.outerHTML || '').slice(0, 350);
+
+    let selector = tag;
+    if (id) selector += '#' + id;
+    else if (className) selector += '.' + className.trim().split(/\\s+/).slice(0, 2).join('.');
+
+    parent.postMessage({{
+      type: 'trivia-inspect-select',
+      projectId: PREFIX.split('/').pop(),
+      element: {{
+        tag: tag,
+        id: id,
+        className: className,
+        text: text,
+        html: html,
+        selector: selector
+      }}
+    }}, TARGET_ORIGIN);
+
+    // Turn off inspect mode after selection
+    isInspectMode = false;
+    if (inspectOverlay) {{
+      inspectOverlay.style.display = 'none';
+    }}
+  }}, true);
 
   if (document.readyState === 'loading') {{
     document.addEventListener('DOMContentLoaded', notifyParent);
@@ -336,10 +461,18 @@ async def proxy_http(
     prefix = f"/preview/{project_id}"
     clean_path = path.lstrip("/")
     
+    # Strip authentication token 'pt' before proxying to the sandbox. Vite/esbuild
+    # uses URL query params in module resolution; JWT signatures contain dots (.)
+    # which corrupts esbuild's file extension detection (e.g. Invalid loader value).
+    import urllib.parse
+    clean_query = dict(request.query_params)
+    clean_query.pop("pt", None)
+    qs = urllib.parse.urlencode(clean_query)
+
     # Vite development servers are configured with base /preview/{project_id}/
     target_url = f"http://127.0.0.1:{port}{prefix}/{clean_path}" if clean_path else f"http://127.0.0.1:{port}{prefix}/"
-    if request.url.query:
-        target_url = f"{target_url}?{request.url.query}"
+    if qs:
+        target_url = f"{target_url}?{qs}"
 
     headers = dict(request.headers)
     headers.pop("host", None)
@@ -378,8 +511,8 @@ async def proxy_http(
             # If 404 on Vite base URL (e.g. older Python backend listening at root /), try root fallback
             if resp.status_code == 404 and not clean_path.startswith(("@", "node_modules", "src")):
                 fallback_url = f"http://127.0.0.1:{port}/{clean_path}"
-                if request.url.query:
-                    fallback_url = f"{fallback_url}?{request.url.query}"
+                if qs:
+                    fallback_url = f"{fallback_url}?{qs}"
                 fallback_resp = await client.request(
                     method=request.method,
                     url=fallback_url,
@@ -434,7 +567,7 @@ async def proxy_http(
             if bootstrap:
                 _stamp_preview_cookie(response, project_id)
             return response
-    except httpx.ConnectError:
+    except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ConnectTimeout, httpx.ReadTimeout):
         response = HTMLResponse(
             content="""
             <div style="font-family:sans-serif;text-align:center;padding:50px;color:#a1a1aa;background:#09090b;min-height:100vh;">

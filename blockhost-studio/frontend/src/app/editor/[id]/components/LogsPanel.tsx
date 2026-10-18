@@ -16,8 +16,9 @@ export default function LogsPanel({ projectId }: LogsPanelProps) {
   const fetchLogs = async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<{ logs: string }>(`/api/projects/${projectId}/logs`);
-      setLogs(data?.logs || 'No server output yet.');
+      const data = await apiFetch<{ logs: string | string[]; lines?: string[] }>(`/api/projects/${projectId}/logs`);
+      const resolvedLogs = Array.isArray(data?.logs) ? data.logs.join('\n') : data?.logs;
+      setLogs(resolvedLogs || 'No server output yet.');
     } catch (e) {
       setLogs('Failed to fetch server output.');
     } finally {

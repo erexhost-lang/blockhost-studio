@@ -25,15 +25,16 @@ RUN pip install --no-cache-dir \
 COPY docker/wheels/ /tmp/wheels/
 RUN pip install --no-cache-dir /tmp/wheels/*.whl && rm -rf /tmp/wheels
 
+# Create non-root user for security
+RUN groupadd -g 1000 sandboxgroup && \
+    useradd -u 1000 -g sandboxgroup -m -s /bin/bash sandboxuser
+
 # Pre-install Xania React+Vite frontend dependencies in image cache for instant builds
 RUN mkdir -p /opt/xania-cache && cd /opt/xania-cache && \
     python3 -c "import shutil, pathlib, xania; t = pathlib.Path(xania.__file__).parent / 'template'; shutil.copy(t / 'package.json', '.')" && \
     npm install --prefer-offline --no-audit --no-fund && \
-    chmod -R 777 /opt/xania-cache
-
-# Create non-root user for security
-RUN groupadd -g 1000 sandboxgroup && \
-    useradd -u 1000 -g sandboxgroup -m -s /bin/bash sandboxuser
+    chown -R sandboxuser:sandboxgroup /opt/xania-cache && \
+    chmod -R 755 /opt/xania-cache
 
 # Prepare workspace directory
 WORKDIR /workspace

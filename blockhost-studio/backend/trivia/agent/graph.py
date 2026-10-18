@@ -29,745 +29,77 @@ if not logging.getLogger().handlers:
     logging.getLogger().addHandler(_h)
     logging.getLogger().setLevel(logging.INFO)
 
-TRIVIA_FALLBACK_LANDING_PAGE = '''import React, { useState } from 'react';
-import { Sparkles, Heart, Zap, Rocket, ArrowRight, Code2 } from 'lucide-react';
+from backend.trivia.agent.templates import (
+    TRIVIA_FALLBACK_LANDING_PAGE,
+    TRIVIA_FALLBACK_TODO_PAGE,
+    TRIVIA_FALLBACK_ABOUT_PAGE,
+    TRIVIA_FALLBACK_PORTFOLIO_PAGE,
+)
+from backend.trivia.agent.design_registry import (
+    LAYOUT_SIDEBAR_DASHBOARD,
+    HERO_SAAS_GLOW,
+    METRICS_STATS_4_CARD_TREND,
+    DATA_TABLE_SEARCH_FILTER,
+    PRICING_3_TIER_TOGGLE,
+    FORM_AUTH_CARD,
+)
+
+FALLBACK_DASHBOARD_APP = '''import React, { useState } from 'react';
+import { SidebarLayout } from './components/SidebarLayout';
+import { StatsGrid } from './components/StatsGrid';
+import { DataTableSearchFilter } from './components/DataTableSearchFilter';
 
 export default function App() {
-  const [likes, setLikes] = useState(142);
-  const [hasLiked, setHasLiked] = useState(false);
-
-  const handleLike = () => {
-    if (!hasLiked) {
-      setLikes(l => l + 1);
-      setHasLiked(true);
-    } else {
-      setLikes(l => l - 1);
-      setHasLiked(false);
-    }
-  };
+  const [activeTab, setActiveTab] = useState('overview');
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-pink-500/30 selection:text-pink-300">
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-50 bg-zinc-950/80 backdrop-blur-md border-b border-zinc-800/80">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-6 h-6 text-pink-500 fill-pink-500" />
-            <span className="text-xl font-bold bg-gradient-to-r from-pink-500 via-rose-400 to-amber-300 bg-clip-text text-transparent">
-              Blockhost Studio
-            </span>
-          </div>
-
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-zinc-400">
-            <a href="#features" className="hover:text-zinc-100 transition">Features</a>
-            <a href="#tech" className="hover:text-zinc-100 transition">Tech Stack</a>
-          </nav>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleLike}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                hasLiked
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Heart className={`w-3.5 h-3.5 ${hasLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
-              <span>{likes}</span>
-            </button>
-            <a
-              href="#start"
-              className="px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 rounded-xl shadow-lg shadow-pink-500/25 transition"
-            >
-              Get Started Free
-            </a>
-          </div>
-        </div>
-      </header>
-
-      {/* Hero Section */}
-      <section className="relative overflow-hidden pt-20 pb-28 text-center px-6">
-        <div className="relative max-w-4xl mx-auto">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-pink-500/10 text-pink-400 border border-pink-500/20 mb-8">
-            <Zap className="w-3.5 h-3.5 text-pink-400" />
-            <span>React + Vite 5 + Tailwind CSS</span>
-          </div>
-
-          <h1 className="text-5xl sm:text-7xl font-extrabold tracking-tight text-zinc-100 leading-tight">
-            Build Web Apps <br />
-            <span className="bg-gradient-to-r from-pink-500 via-rose-400 to-amber-300 bg-clip-text text-transparent">
-              Just by Chatting.
-            </span>
+    <SidebarLayout appName="Operations Dashboard" activeTab={activeTab} onTabChange={setActiveTab}>
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+            Analytics Overview
           </h1>
-
-          <p className="text-lg sm:text-xl text-zinc-400 max-w-2xl mx-auto mt-6 leading-relaxed">
-            Blockhost Studio is the AI vibe-coding platform that transforms your ideas into clean React & Next.js applications. 
-            0ms Vite instant refresh, full TypeScript, and 1-click cloud deployment.
+          <p className="text-xs text-muted-foreground mt-1">
+            Real-time business telemetry, active users, and recent customer activity.
           </p>
-
-          <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a
-              href="#start"
-              className="w-full sm:w-auto px-8 py-3.5 text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 rounded-xl shadow-xl shadow-pink-500/25 transition flex items-center justify-center gap-2"
-            >
-              <span>Start Building Free</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-          </div>
-        </div>
-      </section>
-
-      {/* Features Section */}
-      <section id="features" className="py-20 border-t border-zinc-900 bg-zinc-950/50">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <h2 className="text-3xl font-bold text-zinc-100">Everything You Need to Ship Fast</h2>
-            <p className="text-sm text-zinc-400 mt-3">From prompt to production in seconds with modern frontend engineering.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="p-6 bg-zinc-900/50 border border-zinc-800/80 rounded-2xl hover:border-pink-500/40 transition">
-              <div className="w-10 h-10 rounded-xl bg-pink-500/10 flex items-center justify-center text-pink-400 mb-4">
-                <Code2 className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-semibold text-zinc-100 mb-2">Native React & TypeScript</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Standard components, hooks, and clean modern code. No compilation lag or complex frameworks.
-              </p>
-            </div>
-
-            <div className="p-6 bg-zinc-900/50 border border-zinc-800/80 rounded-2xl hover:border-rose-500/40 transition">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/10 flex items-center justify-center text-rose-400 mb-4">
-                <Zap className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-semibold text-zinc-100 mb-2">Instant Vite 5 HMR</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Sub-second hot-module replacement in the preview panel. See live changes as the AI generates them.
-              </p>
-            </div>
-
-            <div className="p-6 bg-zinc-900/50 border border-zinc-800/80 rounded-2xl hover:border-amber-500/40 transition">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-400 mb-4">
-                <Rocket className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-semibold text-zinc-100 mb-2">1-Click Cloud Hosting</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Publish to Blockhost PaaS with custom domains, automatic SSL, and dedicated container scaling.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-zinc-900 py-8 bg-zinc-950">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <p>© 2026 Blockhost Studio. Built with React & Vite.</p>
-        </div>
-      </footer>
-    </div>
-  );
-}
-'''
-
-TRIVIA_FALLBACK_TODO_PAGE = '''import React, { useState, useEffect } from 'react';
-import { 
-  CheckCircle2, 
-  Circle, 
-  Trash2, 
-  Plus, 
-  Search, 
-  ListTodo, 
-  Sparkles,
-  Tag
-} from 'lucide-react';
-
-interface Todo {
-  id: string;
-  text: string;
-  completed: boolean;
-  category: 'work' | 'personal' | 'urgent';
-}
-
-export default function App() {
-  const [todos, setTodos] = useState<Todo[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('trivia-todos');
-      if (saved) {
-        try { return JSON.parse(saved); } catch (e) {}
-      }
-    }
-    return [
-      { id: '1', text: 'Build React vibe-coding platform', completed: true, category: 'urgent' },
-      { id: '2', text: 'Connect instant Vite 5 HMR sandbox', completed: true, category: 'work' },
-      { id: '3', text: 'Ship interactive Todo application', completed: false, category: 'work' },
-      { id: '4', text: 'Take a short walk and stay hydrated', completed: false, category: 'personal' },
-    ];
-  });
-
-  const [input, setInput] = useState('');
-  const [category, setCategory] = useState<'work' | 'personal' | 'urgent'>('work');
-  const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all');
-  const [search, setSearch] = useState('');
-
-  useEffect(() => {
-    localStorage.setItem('trivia-todos', JSON.stringify(todos));
-  }, [todos]);
-
-  const addTodo = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim()) return;
-    const newTodo: Todo = {
-      id: Date.now().toString(),
-      text: input.trim(),
-      completed: false,
-      category
-    };
-    setTodos([newTodo, ...todos]);
-    setInput('');
-  };
-
-  const toggleTodo = (id: string) => {
-    setTodos(todos.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
-  };
-
-  const deleteTodo = (id: string) => {
-    setTodos(todos.filter(t => t.id !== id));
-  };
-
-  const clearCompleted = () => {
-    setTodos(todos.filter(t => !t.completed));
-  };
-
-  const filteredTodos = todos.filter(t => {
-    const matchesFilter = filter === 'all' ? true : filter === 'active' ? !t.completed : t.completed;
-    const matchesSearch = t.text.toLowerCase().includes(search.toLowerCase());
-    return matchesFilter && matchesSearch;
-  });
-
-  const completedCount = todos.filter(t => t.completed).length;
-  const progressPercent = todos.length === 0 ? 0 : Math.round((completedCount / todos.length) * 100);
-
-  const getCategoryColor = (cat: string) => {
-    switch(cat) {
-      case 'urgent': return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
-      case 'work': return 'bg-pink-500/10 text-pink-400 border-pink-500/20';
-      case 'personal': return 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20';
-      default: return 'bg-zinc-800 text-zinc-300 border-zinc-700';
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-pink-500/30 selection:text-pink-200 p-4 sm:p-8">
-      {/* Background glow */}
-      <div className="fixed top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl pointer-events-none" />
-
-      <main className="relative max-w-2xl mx-auto space-y-6">
-        {/* Header */}
-        <header className="flex items-center justify-between pb-4 border-b border-zinc-900">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 text-white shadow-lg shadow-pink-500/25">
-              <ListTodo className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-pink-400 via-rose-400 to-amber-300 bg-clip-text text-transparent">
-                Task Master
-              </h1>
-              <p className="text-xs text-zinc-400 mt-0.5">Focus on what matters most today</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">
-              {completedCount}/{todos.length} done
-            </span>
-          </div>
-        </header>
-
-        {/* Progress Bar */}
-        <div className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800/80 backdrop-blur-sm space-y-2">
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-pink-400" />
-              Daily Progress
-            </span>
-            <span className="text-zinc-200 font-mono font-bold">{progressPercent}%</span>
-          </div>
-          <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
-            <div 
-              className="h-full bg-gradient-to-r from-pink-500 to-rose-500 rounded-full transition-all duration-500" 
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
         </div>
 
-        {/* Create Input Form */}
-        <form onSubmit={addTodo} className="space-y-3">
-          <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-zinc-900 border border-zinc-800 focus-within:border-pink-500/50 shadow-lg transition">
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="What do you need to accomplish?"
-              className="flex-1 bg-transparent px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white font-semibold text-xs shadow-md shadow-pink-500/25 transition active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add</span>
-            </button>
+        {/* 4-Card Performance Stats Grid */}
+        <StatsGrid />
+
+        {/* Searchable Data Table with Status Chips */}
+        <div>
+          <div className="mb-3">
+            <h2 className="text-base font-bold text-foreground">Recent Customer Transactions</h2>
+            <p className="text-xs text-muted-foreground">Manage subscriptions and inspect account statuses.</p>
           </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-zinc-500 flex items-center gap-1">
-              <Tag className="w-3 h-3" /> Category:
-            </span>
-            {(['work', 'personal', 'urgent'] as const).map(cat => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`capitalize px-2.5 py-1 rounded-lg border text-xs transition ${
-                  category === cat
-                    ? getCategoryColor(cat)
-                    : 'bg-zinc-900/50 border-zinc-800 text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </form>
-
-        {/* Filters & Search */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs">
-            {(['all', 'active', 'completed'] as const).map(f => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`capitalize px-3 py-1 rounded-lg font-medium transition ${
-                  filter === f
-                    ? 'bg-zinc-800 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search tasks..."
-              className="w-full sm:w-48 pl-8 pr-3 py-1.5 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-zinc-700"
-            />
-          </div>
-        </div>
-
-        {/* Tasks List */}
-        <div className="space-y-2">
-          {filteredTodos.length === 0 ? (
-            <div className="p-12 text-center rounded-2xl bg-zinc-900/30 border border-dashed border-zinc-800 text-zinc-500 space-y-1">
-              <p className="text-sm font-medium">No tasks found</p>
-              <p className="text-xs">Add a task above or switch your filter</p>
-            </div>
-          ) : (
-            filteredTodos.map((todo) => (
-              <div
-                key={todo.id}
-                className={`group flex items-center justify-between p-3.5 rounded-xl border transition ${
-                  todo.completed
-                    ? 'bg-zinc-900/30 border-zinc-900/80 opacity-60'
-                    : 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-center gap-3 flex-1 min-w-0 mr-3">
-                  <button
-                    onClick={() => toggleTodo(todo.id)}
-                    className="shrink-0 text-zinc-500 hover:text-pink-400 transition"
-                  >
-                    {todo.completed ? (
-                      <CheckCircle2 className="w-5 h-5 text-pink-500 fill-pink-500/20" />
-                    ) : (
-                      <Circle className="w-5 h-5" />
-                    )}
-                  </button>
-
-                  <span className={`text-sm truncate select-none ${todo.completed ? 'line-through text-zinc-500' : 'text-zinc-200'}`}>
-                    {todo.text}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className={`capitalize text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getCategoryColor(todo.category)}`}>
-                    {todo.category}
-                  </span>
-
-                  <button
-                    onClick={() => deleteTodo(todo.id)}
-                    title="Delete Task"
-                    className="p-1 text-zinc-600 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition rounded"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Footer controls */}
-        {completedCount > 0 && (
-          <div className="flex justify-end pt-2">
-            <button
-              onClick={clearCompleted}
-              className="text-xs text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-            >
-              Clear completed ({completedCount})
-            </button>
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
-'''
-
-TRIVIA_FALLBACK_ABOUT_PAGE = '''import React from 'react';
-import { Users, Code, Award, ShieldCheck, Heart } from 'lucide-react';
-
-export default function About() {
-  return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-      <div className="max-w-3xl mx-auto space-y-8">
-        <div className="text-center space-y-3">
-          <h1 className="text-4xl font-extrabold bg-gradient-to-r from-pink-500 to-rose-400 bg-clip-text text-transparent">
-            About Our Mission
-          </h1>
-          <p className="text-zinc-400 text-sm">Empowering creators with instant AI vibe-coding capabilities.</p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-6 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2">
-            <Code className="w-6 h-6 text-pink-400" />
-            <h3 className="font-semibold text-white">Full-Stack React & Vite</h3>
-            <p className="text-xs text-zinc-400">Zero latency, pure modern React 18, and sub-second HMR sandboxing.</p>
-          </div>
-          <div className="p-6 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2">
-            <ShieldCheck className="w-6 h-6 text-rose-400" />
-            <h3 className="font-semibold text-white">Cloud Ready</h3>
-            <p className="text-xs text-zinc-400">One-click export and seamless deployment to scalable PaaS infrastructure.</p>
-          </div>
+          <DataTableSearchFilter />
         </div>
       </div>
+    </SidebarLayout>
+  );
+}
+'''
+
+FALLBACK_PRICING_APP = '''import React from 'react';
+import { Pricing3Tier } from './components/Pricing3Tier';
+
+export default function App() {
+  return (
+    <div className="min-h-screen bg-background text-foreground py-12">
+      <Pricing3Tier />
     </div>
   );
 }
 '''
 
-TRIVIA_FALLBACK_PORTFOLIO_PAGE = '''import React, { useState } from 'react';
-import { 
-  Github, 
-  Linkedin, 
-  Mail, 
-  ExternalLink, 
-  Code2, 
-  Briefcase, 
-  Sparkles, 
-  Terminal, 
-  Send,
-  Cpu,
-  ArrowRight,
-  CheckCircle2
-} from 'lucide-react';
-
-interface Project {
-  title: string;
-  description: string;
-  tags: string[];
-  github: string;
-  live: string;
-}
+FALLBACK_AUTH_APP = '''import React from 'react';
+import { AuthCard } from './components/AuthCard';
 
 export default function App() {
-  const [formSubmitted, setFormSubmitted] = useState(false);
-  const [formData, setFormData] = useState({ name: '', email: '', message: '' });
-
-  const projects: Project[] = [
-    {
-      title: "Blockhost Studio",
-      description: "AI-driven full-stack application generator with real-time Vite HMR sandboxing and instant preview.",
-      tags: ["React 18", "TypeScript", "Tailwind CSS", "Vite", "FastAPI"],
-      github: "https://github.com",
-      live: "https://trivia.dev"
-    },
-    {
-      title: "Blockhost Cloud PaaS",
-      description: "Developer-first container orchestration platform with automated SSL, custom domains, and edge routing.",
-      tags: ["Docker", "Next.js", "Python", "PostgreSQL", "Tailwind"],
-      github: "https://github.com",
-      live: "https://blockhost.dev"
-    },
-    {
-      title: "Task Master Pro",
-      description: "High-performance productivity dashboard featuring category tagging, progress metrics, and state persistence.",
-      tags: ["React", "Lucide Icons", "Tailwind", "LocalStorage"],
-      github: "https://github.com",
-      live: "https://taskmaster.dev"
-    }
-  ];
-
-  const skills = [
-    { name: "React & Next.js", level: "Expert", category: "Frontend" },
-    { name: "TypeScript", level: "Advanced", category: "Languages" },
-    { name: "Tailwind CSS", level: "Expert", category: "Frontend" },
-    { name: "Node.js & Python", level: "Advanced", category: "Backend" },
-    { name: "Docker & Linux", level: "Advanced", category: "DevOps" },
-    { name: "PostgreSQL & SQLite", level: "Advanced", category: "Database" },
-  ];
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name || !formData.email) return;
-    setFormSubmitted(true);
-    setTimeout(() => {
-      setFormData({ name: '', email: '', message: '' });
-      setFormSubmitted(false);
-    }, 4000);
-  };
-
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-pink-500/30 selection:text-pink-200">
-      {/* Background glow effects */}
-      <div className="fixed top-20 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-pink-500/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="fixed bottom-20 right-10 w-[400px] h-[300px] bg-rose-500/5 rounded-full blur-[100px] pointer-events-none" />
-
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-50 bg-zinc-950/80 backdrop-blur-md border-b border-zinc-900">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <a href="#" className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-pink-500/10 text-pink-400 border border-pink-500/20">
-              <Terminal className="w-4 h-4" />
-            </div>
-            <span className="font-bold text-sm tracking-tight text-white">dev.portfolio</span>
-          </a>
-
-          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-zinc-400">
-            <a href="#about" className="hover:text-white transition">About</a>
-            <a href="#projects" className="hover:text-white transition">Projects</a>
-            <a href="#skills" className="hover:text-white transition">Skills</a>
-            <a href="#contact" className="hover:text-white transition">Contact</a>
-          </nav>
-
-          <div className="flex items-center gap-3">
-            <a 
-              href="https://github.com" 
-              target="_blank" 
-              rel="noreferrer"
-              className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition"
-            >
-              <Github className="w-4 h-4" />
-            </a>
-            <a 
-              href="#contact"
-              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 rounded-xl shadow-md shadow-pink-500/20 transition"
-            >
-              Get in Touch
-            </a>
-          </div>
-        </div>
-      </header>
-
-      {/* Hero Section */}
-      <section id="about" className="relative pt-24 pb-20 px-6 max-w-4xl mx-auto text-center">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-pink-500/10 text-pink-400 border border-pink-500/20 mb-6">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Available for New Projects</span>
-        </div>
-
-        <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white leading-tight">
-          Full-Stack Web Developer <br />
-          <span className="bg-gradient-to-r from-pink-400 via-rose-400 to-amber-300 bg-clip-text text-transparent">
-            Crafting Scalable Digital Products
-          </span>
-        </h1>
-
-        <p className="text-base sm:text-lg text-zinc-400 max-w-2xl mx-auto mt-6 leading-relaxed">
-          I build high-performance web applications, responsive user interfaces, and robust backend systems with modern tools like React, Next.js, TypeScript, and cloud containers.
-        </p>
-
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-          <a
-            href="#projects"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white font-semibold text-sm shadow-xl shadow-pink-500/25 transition active:scale-95"
-          >
-            <span>View Work</span>
-            <ArrowRight className="w-4 h-4" />
-          </a>
-          <a
-            href="#contact"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white font-semibold text-sm transition"
-          >
-            <Mail className="w-4 h-4" />
-            <span>Contact Me</span>
-          </a>
-        </div>
-      </section>
-
-      {/* Featured Projects */}
-      <section id="projects" className="py-16 px-6 max-w-6xl mx-auto border-t border-zinc-900">
-        <div className="flex items-center justify-between mb-10">
-          <div>
-            <h2 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-pink-500" />
-              Featured Projects
-            </h2>
-            <p className="text-xs text-zinc-400 mt-1">Recent applications built with modern frontend & backend architectures.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {projects.map((proj, idx) => (
-            <div 
-              key={idx}
-              className="group p-6 rounded-2xl bg-zinc-900/50 border border-zinc-800/80 hover:border-pink-500/40 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="p-2 rounded-xl bg-zinc-800 text-pink-400 group-hover:bg-pink-500/10 transition">
-                    <Code2 className="w-5 h-5" />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <a href={proj.github} className="text-zinc-500 hover:text-zinc-300 transition">
-                      <Github className="w-4 h-4" />
-                    </a>
-                    <a href={proj.live} className="text-zinc-500 hover:text-pink-400 transition">
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  </div>
-                </div>
-
-                <h3 className="text-lg font-bold text-white group-hover:text-pink-300 transition">
-                  {proj.title}
-                </h3>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  {proj.description}
-                </p>
-              </div>
-
-              <div className="mt-6 pt-4 border-t border-zinc-800/60 flex flex-wrap gap-1.5">
-                {proj.tags.map((tag, tIdx) => (
-                  <span 
-                    key={tIdx}
-                    className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-800/80 text-zinc-400 border border-zinc-700/50"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Skills Matrix */}
-      <section id="skills" className="py-16 px-6 max-w-6xl mx-auto border-t border-zinc-900">
-        <div className="mb-10 text-center max-w-xl mx-auto">
-          <h2 className="text-2xl font-bold text-white tracking-tight flex items-center justify-center gap-2">
-            <Cpu className="w-5 h-5 text-pink-500" />
-            Skills & Technologies
-          </h2>
-          <p className="text-xs text-zinc-400 mt-1">Core proficiencies honed through production experience.</p>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
-          {skills.map((s, sIdx) => (
-            <div 
-              key={sIdx}
-              className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800/80 text-center space-y-1 hover:border-zinc-700 transition"
-            >
-              <p className="text-xs font-bold text-zinc-200">{s.name}</p>
-              <p className="text-[10px] text-pink-400 font-medium">{s.level}</p>
-              <span className="inline-block text-[9px] text-zinc-500 uppercase tracking-wider">{s.category}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Contact Section */}
-      <section id="contact" className="py-16 px-6 max-w-xl mx-auto border-t border-zinc-900">
-        <div className="text-center mb-8">
-          <h2 className="text-2xl font-bold text-white tracking-tight">Let's Work Together</h2>
-          <p className="text-xs text-zinc-400 mt-1">Have a project in mind or want to collaborate? Send a message.</p>
-        </div>
-
-        <div className="p-6 rounded-2xl bg-zinc-900/60 border border-zinc-800/80 backdrop-blur-sm shadow-xl">
-          {formSubmitted ? (
-            <div className="py-8 text-center space-y-2">
-              <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
-              <h3 className="text-base font-bold text-white">Message Received!</h3>
-              <p className="text-xs text-zinc-400">Thanks for reaching out. I will get back to you shortly.</p>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Your Name</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="Jane Doe"
-                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-pink-500/60"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Your Email</label>
-                <input
-                  type="email"
-                  required
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder="jane@example.com"
-                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-pink-500/60"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Project Details</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={formData.message}
-                  onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                  placeholder="Tell me about what you'd like to build..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-pink-500/60 resize-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white font-semibold text-xs shadow-lg shadow-pink-500/25 transition active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send Message</span>
-              </button>
-            </form>
-          )}
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="border-t border-zinc-900 py-8 px-6 text-center text-xs text-zinc-500">
-        <p>© 2026 Developer Portfolio. Built with React, Vite & Tailwind CSS on Blockhost Studio.</p>
-      </footer>
+    <div className="min-h-screen bg-background text-foreground">
+      <AuthCard />
     </div>
   );
 }
@@ -791,8 +123,77 @@ class StudioFallbackChatModel(BaseChatModel):
                 human_text = m.content.lower()
                 break
 
-        # 1. Todo / Task Manager app requests
-        if any(w in human_text for w in ["todo", "task", "todos", "tasks", "to-do", "checklist"]):
+        # 1. Dashboard / Analytics requests
+        if any(w in human_text for w in ["dashboard", "admin", "analytics", "crm", "metrics", "gym"]):
+            msg = AIMessage(
+                content="Building a modern, responsive Operations Dashboard in `src/App.tsx` with Sidebar navigation, 4-Card KPI stats, and filterable data table...",
+                tool_calls=[
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/components/SidebarLayout.tsx", "content": LAYOUT_SIDEBAR_DASHBOARD},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    },
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/components/StatsGrid.tsx", "content": METRICS_STATS_4_CARD_TREND},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    },
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/components/DataTableSearchFilter.tsx", "content": DATA_TABLE_SEARCH_FILTER},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    },
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/App.tsx", "content": FALLBACK_DASHBOARD_APP},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    }
+                ]
+            )
+        # 2. Pricing page requests
+        elif any(w in human_text for w in ["pricing", "plan", "tiers", "subscription"]):
+            msg = AIMessage(
+                content="Building a transparent 3-Tier Pricing page in `src/App.tsx` with monthly/annual toggle and feature comparison...",
+                tool_calls=[
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/components/Pricing3Tier.tsx", "content": PRICING_3_TIER_TOGGLE},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    },
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/App.tsx", "content": FALLBACK_PRICING_APP},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    }
+                ]
+            )
+        # 3. Auth / Login page requests
+        elif any(w in human_text for w in ["auth", "login", "signin", "signup", "register"]):
+            msg = AIMessage(
+                content="Building an authentication portal in `src/App.tsx` with sign-in and sign-up form controls...",
+                tool_calls=[
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/components/AuthCard.tsx", "content": FORM_AUTH_CARD},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    },
+                    {
+                        "name": "write_file",
+                        "args": {"file_path": "src/App.tsx", "content": FALLBACK_AUTH_APP},
+                        "id": f"call_{uuid.uuid4().hex[:8]}",
+                        "type": "tool_call"
+                    }
+                ]
+            )
+        # 4. Todo / Task Manager app requests
+        elif any(w in human_text for w in ["todo", "task", "todos", "tasks", "to-do", "checklist"]):
             msg = AIMessage(
                 content="Building a modern, full-featured React Todo & Task Master application in `src/App.tsx`...",
                 tool_calls=[{
@@ -802,7 +203,7 @@ class StudioFallbackChatModel(BaseChatModel):
                     "type": "tool_call"
                 }]
             )
-        # 2. Portfolio / Developer profile requests
+        # 5. Portfolio / Developer profile requests
         elif any(w in human_text for w in ["portfolio", "developer", "resume", "cv", "personal site", "dev", "profile"]):
             msg = AIMessage(
                 content="Building a modern, responsive Full-Stack Developer Portfolio in `src/App.tsx` with project showcases, skills matrix, and interactive contact form...",
@@ -813,7 +214,7 @@ class StudioFallbackChatModel(BaseChatModel):
                     "type": "tool_call"
                 }]
             )
-        # 3. Landing page requests
+        # 6. Landing page requests
         elif any(w in human_text for w in ["landing", "trivia", "hero", "website", "home"]):
             msg = AIMessage(
                 content="Building a modern, responsive React landing page in `src/App.tsx`...",
@@ -840,7 +241,7 @@ class StudioFallbackChatModel(BaseChatModel):
                     "I am ready to help you build or refine your web application with React, TypeScript, and Tailwind CSS!\n\n"
                     "💡 *Note: To generate custom code for arbitrary prompts, "
                     "please add your OpenAI, DeepSeek, or Groq API key in **Settings > Configure LLM**.* \n\n"
-                    "In the meantime, you can test with presets like **'create a developer portfolio'**, **'create a todo app'**, or **'create a landing page'**!"
+                    "In the meantime, you can test with presets like **'create a dashboard'**, **'create a pricing page'**, **'create a login page'**, **'create a todo app'**, or **'create a landing page'**!"
                 )
             )
         return ChatResult(generations=[ChatGeneration(message=msg)])
@@ -888,8 +289,9 @@ _ARG_KEY_VALUE_RE = re.compile(
 
 _KNOWN_TOOL_NAMES = {
     "list_files", "read_file", "write_file", "edit_file", "delete_file",
-    "read_sandbox_logs", "verify_workspace", "install_package",
-    "inspect_database", "execute_sql",
+    "read_sandbox_logs", "verify_workspace", "install_package", "install_npm_package",
+    "apply_theme_preset",
+    "inspect_database", "execute_sql", "lookup_design_snippet", "list_project_assets",
 }
 
 
@@ -1045,6 +447,7 @@ class LiteLLMChatModel(BaseChatModel):
     # providers (NVIDIA/Zhipu/OpenAI), never for BYOK endpoints.
     _usage_tracker: Optional[Dict[str, int]] = PrivateAttr(default=None)
     _include_stream_usage: bool = PrivateAttr(default=False)
+    _xml_tool_fallback: bool = PrivateAttr(default=False)
 
     def _record_usage(self, usage: Any) -> None:
         if self._usage_tracker is None or usage is None:
@@ -1068,20 +471,30 @@ class LiteLLMChatModel(BaseChatModel):
                 # reasoning model that returned only thinking text).
                 if not content and not m.tool_calls:
                     continue
-                msg_dict = {"role": "assistant", "content": content}
-                if m.tool_calls:
-                    msg_dict["tool_calls"] = [
-                        {
-                            "id": tc.get("id") or f"call_{uuid.uuid4().hex[:8]}",
-                            "type": "function",
-                            "function": {
-                                "name": tc["name"],
-                                "arguments": json.dumps(tc["args"]) if isinstance(tc["args"], dict) else tc["args"]
+                if not self._xml_tool_fallback:
+                    msg_dict = {"role": "assistant", "content": content}
+                    if m.tool_calls:
+                        msg_dict["tool_calls"] = [
+                            {
+                                "id": tc.get("id") or f"call_{uuid.uuid4().hex[:8]}",
+                                "type": "function",
+                                "function": {
+                                    "name": tc["name"],
+                                    "arguments": json.dumps(tc["args"]) if isinstance(tc["args"], dict) else tc["args"]
+                                }
                             }
-                        }
-                        for tc in m.tool_calls
-                    ]
-                raw.append(msg_dict)
+                            for tc in m.tool_calls
+                        ]
+                    raw.append(msg_dict)
+                else:
+                    xml_calls = []
+                    for tc in (m.tool_calls or []):
+                        xml_calls.append(
+                            f"<tool_call>{json.dumps({'name': tc['name'], 'arguments': tc['args']})}</tool_call>"
+                        )
+                    combined = "\n".join([p for p in [content, *xml_calls] if p]).strip()
+                    if combined:
+                        raw.append({"role": "assistant", "content": combined})
             elif isinstance(m, ToolMessage):
                 tool_content = _coerce_content_text(m.content)
                 # Bound tool outputs: file reads can flood the context and push
@@ -1090,11 +503,18 @@ class LiteLLMChatModel(BaseChatModel):
                     head = tool_content[:4000]
                     tail = tool_content[-1500:]
                     tool_content = f"{head}\n\n...[output truncated, {len(tool_content)} chars total]...\n\n{tail}"
-                raw.append({
-                    "role": "tool",
-                    "content": tool_content,
-                    "tool_call_id": m.tool_call_id
-                })
+                if not self._xml_tool_fallback:
+                    raw.append({
+                        "role": "tool",
+                        "content": tool_content,
+                        "tool_call_id": m.tool_call_id
+                    })
+                else:
+                    tool_label = getattr(m, "name", None) or "tool"
+                    raw.append({
+                        "role": "user",
+                        "content": f"[Tool Output ({tool_label})]:\n{tool_content}",
+                    })
 
         # Drop orphan tool results (no preceding assistant turn with tool_calls):
         # strict ChatML providers like GLM/Zhipu reject them outright.
@@ -1156,7 +576,75 @@ class LiteLLMChatModel(BaseChatModel):
             tool_choice=kwargs.get("tool_choice") or "auto",
             bound_tools=formatted_tools
         )
+        clone._usage_tracker = self._usage_tracker
+        clone._include_stream_usage = self._include_stream_usage
+        clone._xml_tool_fallback = self._xml_tool_fallback
         return clone
+
+    def _call_with_fallback(self, call_kwargs: Dict[str, Any], messages: List[BaseMessage]) -> Any:
+        for _ in range(4):
+            try:
+                return litellm.completion(**call_kwargs)
+            except Exception as e:
+                err_str = str(e).lower()
+                if "tools" in call_kwargs and any(
+                    k in err_str for k in ("support tool use", "tool compatibility", "no endpoints found that support tool", "tool_choice")
+                ):
+                    logger.info("Model %s does not advertise native tools; falling back to XML <tool_call> mode.", self.model)
+                    self.bound_tools = None
+                    self._xml_tool_fallback = True
+                    call_kwargs.pop("tools", None)
+                    call_kwargs.pop("tool_choice", None)
+                    call_kwargs["messages"] = self._convert_messages(messages)
+                    continue
+                if (
+                    any(k in err_str for k in ("never purchased credits", "openrouter_credits", "insufficient credits", "no endpoints found"))
+                    and self.model.startswith("openrouter/")
+                    and self.model != "openrouter/openrouter/free"
+                ):
+                    logger.warning(
+                        "OpenRouter model %s unavailable or requires purchased credits; falling back to openrouter/free.",
+                        self.model,
+                    )
+                    self.model = "openrouter/openrouter/free"
+                    call_kwargs["model"] = "openrouter/openrouter/free"
+                    if self._usage_tracker is not None:
+                        self._usage_tracker["actual_model"] = "openrouter/free"
+                    continue
+                raise
+
+    async def _acall_with_fallback(self, call_kwargs: Dict[str, Any], messages: List[BaseMessage]) -> Any:
+        for _ in range(4):
+            try:
+                return await litellm.acompletion(**call_kwargs)
+            except Exception as e:
+                err_str = str(e).lower()
+                if "tools" in call_kwargs and any(
+                    k in err_str for k in ("support tool use", "tool compatibility", "no endpoints found that support tool", "tool_choice")
+                ):
+                    logger.info("Model %s does not advertise native tools; falling back to XML <tool_call> mode.", self.model)
+                    self.bound_tools = None
+                    self._xml_tool_fallback = True
+                    call_kwargs.pop("tools", None)
+                    call_kwargs.pop("tool_choice", None)
+                    call_kwargs["messages"] = self._convert_messages(messages)
+                    continue
+                if (
+                    any(k in err_str for k in ("never purchased credits", "openrouter_credits", "insufficient credits", "no endpoints found"))
+                    and self.model.startswith("openrouter/")
+                    and self.model != "openrouter/openrouter/free"
+                ):
+                    logger.warning(
+                        "OpenRouter model %s unavailable or requires purchased credits; falling back to openrouter/free.",
+                        self.model,
+                    )
+                    self.model = "openrouter/openrouter/free"
+                    call_kwargs["model"] = "openrouter/openrouter/free"
+                    if self._usage_tracker is not None:
+                        self._usage_tracker["actual_model"] = "openrouter/free"
+                    continue
+                raise
+
 
     def _generate(self, messages: List[BaseMessage], stop=None, run_manager=None, **kwargs) -> ChatResult:
         formatted_msgs = self._convert_messages(messages)
@@ -1166,7 +654,7 @@ class LiteLLMChatModel(BaseChatModel):
             "temperature": self.temperature,
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,
-            "num_retries": 2,
+            "num_retries": 0,
         }
         if self.api_key:
             call_kwargs["api_key"] = self.api_key
@@ -1176,7 +664,7 @@ class LiteLLMChatModel(BaseChatModel):
             call_kwargs["tools"] = self.bound_tools
             call_kwargs["tool_choice"] = self.tool_choice
 
-        resp = litellm.completion(**call_kwargs)
+        resp = self._call_with_fallback(call_kwargs, messages)
         self._record_usage(getattr(resp, "usage", None))
         choice = resp.choices[0].message
         content = _coerce_content_text(choice.content)
@@ -1214,7 +702,7 @@ class LiteLLMChatModel(BaseChatModel):
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,
             "stream": True,
-            "num_retries": 2,
+            "num_retries": 0,
         }
         if self._include_stream_usage:
             call_kwargs["stream_options"] = {"include_usage": True}
@@ -1230,7 +718,7 @@ class LiteLLMChatModel(BaseChatModel):
         reasoning_parts = []
         tool_call_chunks: Dict[int, Dict[str, Any]] = {}
 
-        resp = await litellm.acompletion(**call_kwargs)
+        resp = await self._acall_with_fallback(call_kwargs, messages)
         stream_usage = None
         async for chunk in resp:
             usage_attr = getattr(chunk, "usage", None)
@@ -1326,7 +814,7 @@ class LiteLLMChatModel(BaseChatModel):
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,
             "stream": True,
-            "num_retries": 2,
+            "num_retries": 0,
         }
         if self._include_stream_usage:
             call_kwargs["stream_options"] = {"include_usage": True}
@@ -1338,7 +826,7 @@ class LiteLLMChatModel(BaseChatModel):
             call_kwargs["tools"] = self.bound_tools
             call_kwargs["tool_choice"] = self.tool_choice
 
-        resp = await litellm.acompletion(**call_kwargs)
+        resp = await self._acall_with_fallback(call_kwargs, messages)
         stream_usage = None
         async for chunk in resp:
             usage_attr = getattr(chunk, "usage", None)
@@ -1391,7 +879,7 @@ class LiteLLMChatModel(BaseChatModel):
             "timeout": self.timeout,
             "max_tokens": self.max_tokens,
             "stream": True,
-            "num_retries": 2,
+            "num_retries": 0,
         }
         if self._include_stream_usage:
             call_kwargs["stream_options"] = {"include_usage": True}
@@ -1403,7 +891,7 @@ class LiteLLMChatModel(BaseChatModel):
             call_kwargs["tools"] = self.bound_tools
             call_kwargs["tool_choice"] = self.tool_choice
 
-        resp = litellm.completion(**call_kwargs)
+        resp = self._call_with_fallback(call_kwargs, messages)
         stream_usage = None
         for chunk in resp:
             usage_attr = getattr(chunk, "usage", None)
@@ -1504,7 +992,30 @@ def get_chat_model(
             timeout=120.0,
         )
 
-    # 4. Standard OpenAI, OpenRouter, DeepSeek, Ollama, LMStudio
+    # 4. OpenRouter Provider
+    elif "openrouter.ai" in base_str or key_str.startswith("sk-or-"):
+        clean_base = base_url.rstrip("/") if base_url else "https://openrouter.ai/api/v1"
+        if model == "openrouter/free":
+            litellm_model = "openrouter/openrouter/free"
+        elif "/" not in model:
+            litellm_model = f"openrouter/openai/{model}"
+        elif not model.startswith("openrouter/"):
+            litellm_model = f"openrouter/{model}"
+        else:
+            litellm_model = model
+        llm = LiteLLMChatModel(
+            model=litellm_model,
+            api_key=key_str,
+            api_base=clean_base,
+            temperature=temperature,
+            timeout=300.0,
+        )
+        if usage_tracker is not None:
+            llm._usage_tracker = usage_tracker
+            llm._include_stream_usage = include_stream_usage
+        return llm
+
+    # 5. Standard OpenAI, DeepSeek, Ollama, LMStudio
     else:
         llm_kwargs = {
             "model": model,
@@ -1513,6 +1024,8 @@ def get_chat_model(
             "streaming": True,
             "timeout": 180.0,
         }
+        if include_stream_usage:
+            llm_kwargs["stream_usage"] = True
         if base_url:
             llm_kwargs["base_url"] = base_url
 
@@ -1661,14 +1174,16 @@ def build_graph(
     api_key: Optional[str] = None,
     model: Optional[str] = None,
     base_url: Optional[str] = None,
+    is_byok: Optional[bool] = None,
 ):
     tools = create_workspace_tools(workspace_path)
 
     # Per-prompt token totals, settled against Blockhost credits by the caller.
-    usage_totals: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+    usage_totals: Dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0}
     # Matches chat.py's platform-vs-BYOK definition: BYOK requests carry their
-    # own key/base_url and are never metered.
-    platform_run = not api_key and not base_url
+    # own key/base_url and are never metered. When chat.py passes a provisioned
+    # user OpenRouter key with is_byok=False, platform_run stays True.
+    platform_run = (not is_byok) if is_byok is not None else (not api_key and not base_url)
 
     active_model = model or getattr(settings, "LLM_MODEL", "gpt-4o") or "gpt-4o"
     active_api_key, active_base_url = _resolve_llm_credentials(api_key, base_url)
@@ -1738,19 +1253,25 @@ def build_graph(
         try:
             ignored_dirs = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", ".next", ".vite", ".turbo", ".cache"}
             ignored_files = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "sandbox.log"}
+            # The preinstalled kit (shadcn/ui, magicui, lib/utils.ts) is covered by
+            # the system prompt's UI kit section — listing it every turn only
+            # burns context.
+            ignored_prefixes = ("src/components/ui/", "src/components/magicui/", "src/lib/")
             for root, dirs, filenames in os.walk(workspace_dir):
                 dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.startswith(".")]
                 rel_root = os.path.relpath(root, workspace_dir)
                 prefix = "" if rel_root == "." else f"{rel_root}/"
                 for fn in sorted(filenames):
-                    if fn not in ignored_files and not fn.startswith(".") and not fn.endswith(".pyc"):
-                        files.append(f"{prefix}{fn}")
+                    rel = f"{prefix}{fn}"
+                    if fn in ignored_files or fn.startswith(".") or fn.endswith(".pyc") or rel in ignored_prefixes or rel.startswith(ignored_prefixes):
+                        continue
+                    files.append(rel)
         except Exception:
             pass
 
         context_block = "\n\n### Current Workspace Context:\n"
         if files:
-            context_block += "Files in workspace:\n" + "\n".join(f"- {f}" for f in files[:25]) + "\n\n"
+            context_block += "Files in workspace:\n" + "\n".join(f"- {f}" for f in files[:60]) + "\n\n"
         if app_content:
             context_block += f"Current `src/App.tsx` content:\n```tsx\n{app_content}\n```\n\n"
         context_block += (
@@ -1764,6 +1285,17 @@ def build_graph(
         # Ensure system prompt with workspace context is present at the front of conversation
         if not messages or not isinstance(messages[0], SystemMessage):
             system_prompt = _build_system_prompt_with_workspace(workspace_path)
+            # Formulate UI Blueprint for the latest user prompt if present
+            for m in reversed(messages):
+                if isinstance(m, HumanMessage):
+                    raw_text = m.content if isinstance(m.content, str) else str(m.content)
+                    if raw_text:
+                        from backend.trivia.agent.blueprint import formulate_blueprint
+                        bp = formulate_blueprint(raw_text)
+                        summary = bp.get_context_summary()
+                        if summary:
+                            system_prompt += f"\n\n{summary}\n"
+                    break
             messages = [SystemMessage(content=system_prompt)] + messages
         model = _pick_model_for_turn(messages)
         try:

@@ -60,9 +60,136 @@ async def fetch_blockhost_balance(user_id: uuid.UUID, timeout: float = 2.0) -> O
     if resp.status_code != 200:
         return None
     try:
-        return int(resp.json().get("balance"))
+        data = resp.json()
+        if "ai_credits_balance" in data:
+            return int(data.get("ai_credits_balance"))
+        return int(data.get("balance"))
     except Exception:
         return None
+
+
+def get_model_credit_cost(model: str | None) -> int:
+    """Pre-flight credit cost: 1 for fast models (Gemini Flash, DeepSeek V3), 5 for heavy models (Claude Sonnet)."""
+    m = (model or "").lower()
+    if any(k in m for k in ("sonnet", "opus", "gpt-4o", "claude-3-7", "claude-3.7", "claude-3-5")):
+        return 5
+    return 1
+
+
+async def _refresh_local_ai_credits_balance(user_id: uuid.UUID, balance: Any) -> None:
+    """Keep the local ai_credits_balance aligned with Blockhost."""
+    if balance is None:
+        return
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(
+                User.__table__.update()
+                .where(User.id == user_id)
+                .values(ai_credits_balance=int(balance))
+            )
+            await session.commit()
+    except Exception:
+        logger.exception("Failed to refresh local ai credit balance cache")
+
+
+async def meter_prompt(
+    *,
+    user_id: uuid.UUID,
+    model: str,
+    is_byok: bool = False,
+    byok_key: Optional[str] = None,
+    timeout: float = 4.0,
+) -> dict[str, Any]:
+    """Pre-flight metering for AI prompts.
+
+    BYOK charges 0 credits.
+    Managed AI deducts 1 credit (fast models) or 5 credits (heavy models).
+    Raises CreditSpendError if credits <= 0 or insufficient.
+    """
+    if is_byok or byok_key:
+        return {"charged_credits": 0, "balance": None, "status": "ok", "mode": "byok"}
+
+    base = _internal_base()
+    payload = {
+        "user_id": str(user_id),
+        "model": model,
+        "is_byok": is_byok,
+        "byok_key": byok_key,
+    }
+    if base and settings.BLOCKHOST_INTERNAL_TOKEN:
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(
+                    f"{base}/api/internal/credits/meter-prompt",
+                    json=payload,
+                    headers=_headers(),
+                )
+            if resp.status_code == 200:
+                data = resp.json()
+                if "balance" in data:
+                    await _refresh_local_ai_credits_balance(user_id, data["balance"])
+                return data
+            if resp.status_code == 402:
+                raise CreditSpendError(
+                    "AI credits exhausted. Top up $6 for 500 credits or switch to a local BYOK key in bh."
+                )
+        except CreditSpendError:
+            raise
+        except Exception as exc:
+            logger.warning("Could not reach Blockhost internal meter-prompt: %s", exc)
+
+    # Local fallback when Blockhost is unreachable
+    cost = get_model_credit_cost(model)
+    async with AsyncSessionLocal() as session:
+        user = await session.get(User, user_id)
+        if user is None:
+            raise CreditSpendError("User not found")
+        current_bal = getattr(user, "ai_credits_balance", 0) or 0
+        if current_bal <= 0 or current_bal < cost:
+            raise CreditSpendError(
+                "AI credits exhausted. Top up $6 for 500 credits or switch to a local BYOK key in bh."
+            )
+        user.ai_credits_balance = current_bal - cost
+        await session.commit()
+        return {
+            "charged_credits": cost,
+            "balance": user.ai_credits_balance,
+            "status": "ok",
+            "mode": "managed",
+        }
+
+
+async def fetch_user_openrouter_key(user_id: uuid.UUID, timeout: float = 4.0) -> Optional[dict[str, Any]]:
+    """Retrieve or provision the user's dedicated OpenRouter API key from Blockhost."""
+    base = _internal_base()
+    if not base or not settings.BLOCKHOST_INTERNAL_TOKEN:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get(f"{base}/api/internal/credits/user-key/{user_id}", headers=_headers())
+        if resp.status_code == 200:
+            return resp.json()
+    except Exception as exc:
+        logger.warning("Failed to fetch user OpenRouter key from Blockhost: %s", exc)
+    return None
+
+
+async def sync_user_openrouter_usage(user_id: uuid.UUID, timeout: float = 4.0) -> Optional[dict[str, Any]]:
+    """Sync latest usage and balance from OpenRouter via Blockhost."""
+    base = _internal_base()
+    if not base or not settings.BLOCKHOST_INTERNAL_TOKEN:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(f"{base}/api/internal/credits/sync-openrouter/{user_id}", headers=_headers())
+        if resp.status_code == 200:
+            data = resp.json()
+            if "balance" in data:
+                await _refresh_local_balance(user_id, data["balance"])
+            return data
+    except Exception as exc:
+        logger.warning("Failed to sync OpenRouter usage with Blockhost: %s", exc)
+    return None
 
 
 async def settle_spend(

@@ -9,9 +9,11 @@ logger = logging.getLogger(__name__)
 
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER", "seemskushwaha05@gmail.com")
-SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "mkzg fyho drtv fdtu")
-SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "seemskushwaha05@gmail.com")
+SMTP_USER = os.getenv("SMTP_USER", "")
+# Credentials must come from the environment. Never ship a default password —
+# a committed fallback becomes a live credential leak the moment it lands in git.
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "")
 SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() in ("true", "1", "yes")
 
 

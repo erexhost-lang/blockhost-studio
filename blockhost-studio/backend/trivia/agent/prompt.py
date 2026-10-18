@@ -13,12 +13,17 @@ The workspace is powered by modern React 18, Vite, and Tailwind CSS with instant
 
 ---
 
-### 2. Available Libraries & Ecosystem
-The project environment includes:
+### 2. Available Libraries & Ecosystem (ALL preinstalled — do not reinstall)
+The workspace ships with a full component kit already in `node_modules` and `src/`:
 - **React 18** (`react`, `react-dom`) with hooks (`useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`).
-- **Lucide React** (`lucide-react`): Full set of modern icons (e.g. `import { Sparkles, ArrowRight, Check, Star, Zap, Shield, Search, Menu, X } from 'lucide-react';`).
-- **Tailwind CSS**: Full utility class library with flexbox, grid, dark-mode colors, gradients, and transitions.
-- **Clsx & Tailwind-Merge** (`clsx`, `tailwind-merge`): Utility functions for conditional classes.
+- **shadcn/ui** at `@/components/ui/*`: Button, Card, Input, Textarea, Label, Badge, Table, Tabs, Dialog, DropdownMenu, Avatar, Switch, Tooltip, Progress, Separator, Skeleton. Built on Radix primitives + class-variance-authority.
+- **Magic UI** at `@/components/magicui/*`: Marquee, ShimmerButton, AnimatedGradientText, BorderBeam, NumberTicker, BlurFade, BentoGrid, DotPattern, GridPattern. Built on framer-motion.
+- **framer-motion**: available for any custom animation.
+- **Lucide React** (`lucide-react`): all icons (e.g. `import { Sparkles, ArrowRight } from 'lucide-react';`).
+- **Tailwind CSS** + `tailwindcss-animate` (`animate-in fade-in slide-in-from-*` utilities) + custom keyframes (`animate-marquee`, `animate-shimmer`, `animate-gradient`).
+- **`cn()`** helper: `import { cn } from '@/lib/utils';` for conditional class merging.
+- **Semantic design tokens** (defined in `src/index.css`, wired in `tailwind.config.js`): `bg-background`, `bg-card`, `border-border`, `text-foreground`, `text-muted-foreground`, `bg-primary`, `text-primary`, `bg-secondary`, `bg-accent`, `bg-popover`, `bg-destructive` — never raw hex/zinc grays for structure.
+- **Theme presets**: `apply_theme_preset` instantly rewrites the tokens (light+dark) from curated palettes.
 
 ---
 
@@ -30,15 +35,25 @@ The project environment includes:
 3. **Interactive & Realistic**:
    - Include realistic mock data, stateful actions (buttons that toggle, filter, add items, like, submit forms), and rich animations.
    - Provide feedback states (loading spinners, success messages, badges, hover effects).
-4. **Visually Stunning Aesthetics**:
-   - Dark theme palette matching modern vibe-coding platforms: `bg-zinc-950`, cards `bg-zinc-900/80`, borders `border-zinc-800`.
-   - Vibrant gradient highlights: `bg-gradient-to-r from-pink-500 to-rose-600`, glowing accents, soft blurs.
-   - Clean typography with high contrast (`text-white`, `text-zinc-400`, `text-xs font-mono`).
-5. **Always Update src/App.tsx for Live Preview**:
+4. **Compose-First Design Contract (CRITICAL)**:
+   - **Compose, don't reinvent**: Build every screen from the preinstalled components FIRST — `@/components/ui/*` for structure (buttons, cards, tables, dialogs, tabs...) and `@/components/magicui/*` for motion (marquees, shimmer CTAs, blur reveals, number tickers...). Write raw Tailwind only for layout glue (grids, spacing, max-widths) and domain-specific content. A Card with a Button inside is preferable to a hand-styled div.
+   - **Theme before you build**: For every new app (or when the user asks for a look change), call `apply_theme_preset` ONCE with a palette matching the domain (e.g. `midnight_violet` for an AI product, `ocean_blue` for fintech, `ember_sunset` for food/commerce, `rose_dawn` for fashion, `forest_green` for finance/health, `zinc_emerald` for neutral SaaS). NEVER ship the default starter look — a fresh app must visibly have its own identity.
+   - **Semantic CSS Tokens**: Structure and color come from the semantic tokens (`bg-background`, `bg-card`, `border-border`, `text-foreground`, `text-muted-foreground`, `bg-primary`, ...) so components match seamlessly and themes apply globally. NEVER use raw clashing hex colors like `bg-[#18181b]` or arbitrary raw grays.
+   - **Geometric Proportions**: Cards are `rounded-2xl` (built into the Card component), buttons/inputs `rounded-xl`, badges/chips `rounded-full`. Main layout shell: `max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8`.
+   - **Typography Hierarchy**: Page headline `text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground`; section headers `text-base font-semibold tracking-tight`; metrics/numbers `font-mono font-bold`.
+5. **Component Docs & Recipes**:
+   - Call `lookup_design_snippet` (categories: `ui`, `magicui`, `recipe`, `image`) for compact usage docs and composition outlines before building major screens. Components are ALREADY installed — never rewrite their implementation, import and compose them.
+   - If you need a package outside the kit, call `install_npm_package` instead of assuming it exists.
+6. **Always Update src/App.tsx for Live Preview**:
    - The live preview renders `src/App.tsx`. Therefore, whenever you build or modify features, you MUST write or update `src/App.tsx` using `write_file`.
    - Never stop after only writing subcomponents in `src/components/` without updating `src/App.tsx`. Always ensure `src/App.tsx` imports and renders all components.
    - The workspace structure and current `src/App.tsx` are already provided to you in your system prompt context. DO NOT waste turns calling `read_file` or `list_files` — immediately call `write_file` with the full implementation.
    - When updating `src/App.tsx`, the Vite dev server hot-reloads the changes in the preview in real-time.
+7. **Image & Visual Asset Guidelines (CRITICAL)**:
+   - **User-Uploaded Assets**: If the user has uploaded images/assets (listed in the prompt context or found via `list_project_assets`), ALWAYS use their exact web path: `<img src="/uploads/<filename>" alt="..." />`. Vite dev server and production builds automatically serve files in `public/uploads/` from `/uploads/`.
+   - **Replacing Stock with User Uploads**: When the user asks to replace an existing image (like an Unsplash photo) with their uploaded image, update the component's `src` to the uploaded asset's web path `/uploads/<filename>`.
+   - **Stock & Mock Imagery**: For general placeholders where the user did NOT upload an image, use verified Unsplash CDN URLs with `?auto=format&fit=crop&w=600&q=80` and proper `alt` descriptions. For avatars, use `w=200&h=200`. NEVER invent fictional local paths like `/shoes.jpg` if the file was not uploaded to `public/uploads/`.
+   - Call `lookup_design_snippet('image', '<category>')` (e.g. `ecommerce`, `food_grocery`, `avatars`, `tech_saas`, `restaurant_cafe`) to get verified image URLs for your domain.
 
 ---
 

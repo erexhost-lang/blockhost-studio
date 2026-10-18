@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { apiFetch, checkSession, Project, ChatMessage } from '@/lib/api';
+import { apiFetch, checkSession, Project, ChatMessage, TargetElement, AssetItem } from '@/lib/api';
 import EditorTopBar from './components/EditorTopBar';
 import ChatPanel from './components/ChatPanel';
 import ChatSidebar from './components/ChatSidebar';
@@ -16,6 +16,13 @@ import {
   DeployModal,
   GitHubModal
 } from './components/Modals';
+import {
+  getSelectedModelId,
+  saveSelectedModelId,
+  getCustomModelConfig,
+  DEFAULT_BLOCKHOST_MODEL,
+  CustomModelConfig,
+} from '@/lib/models';
 
 export default function EditorPage() {
   const params = useParams();
@@ -31,6 +38,11 @@ export default function EditorPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingStatus, setStreamingStatus] = useState('');
   const [previewKey, setPreviewKey] = useState(0);
+  const [selectedElement, setSelectedElement] = useState<TargetElement | null>(null);
+
+  // Model & BYOK settings state
+  const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_BLOCKHOST_MODEL);
+  const [customModelConfig, setCustomModelConfig] = useState<CustomModelConfig | null>(null);
 
   // v0-style workspace state
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -41,6 +53,7 @@ export default function EditorPage() {
   // Split-pane Resizer state
   const [chatWidth, setChatWidth] = useState(380);
   const isResizingRef = useRef(false);
+  const streamAbortRef = useRef<AbortController | null>(null);
 
   // Modals state
   const [showSettings, setShowSettings] = useState(false);
@@ -65,6 +78,25 @@ export default function EditorPage() {
       }
     }
   }, []);
+
+  // Load model selection and custom BYOK config
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setSelectedModel(getSelectedModelId());
+      setCustomModelConfig(getCustomModelConfig());
+    }
+  }, []);
+
+  const handleSelectModel = (id: string) => {
+    setSelectedModel(id);
+    saveSelectedModelId(id);
+  };
+
+  const handleConfigSaved = () => {
+    const custom = getCustomModelConfig();
+    setCustomModelConfig(custom);
+    setSelectedModel(getSelectedModelId());
+  };
 
   // Fetch all chats (projects) for the sidebar
   useEffect(() => {
@@ -132,6 +164,13 @@ export default function EditorPage() {
   };
 
   useEffect(() => {
+    // Abort any active SSE stream from the previous project
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort();
+      streamAbortRef.current = null;
+      setIsStreaming(false);
+      setStreamingStatus('');
+    }
     checkSession().then((ok) => {
       if (!ok) {
         router.push('/login');
@@ -141,6 +180,12 @@ export default function EditorPage() {
         loadProjectAndMessages();
       }
     });
+    return () => {
+      if (streamAbortRef.current) {
+        streamAbortRef.current.abort();
+        streamAbortRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
@@ -163,32 +208,68 @@ export default function EditorPage() {
   };
 
   // AI Chat Streaming (Server-Sent Events)
-  const handleSendMessage = async (text: string) => {
+  const handleSendMessage = async (
+    text: string,
+    images?: string[],
+    uploadedAssets?: AssetItem[],
+    targetElement?: TargetElement | null
+  ) => {
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
     // Optimistically add user message
-    const userMsg: ChatMessage = { role: 'user', content: text };
+    const userMsg: ChatMessage = { 
+      role: 'user', 
+      content: text,
+      images: images && images.length > 0 ? images : undefined,
+    };
     setMessages((prev) => [...prev, userMsg]);
     setIsStreaming(true);
     setStreamingStatus('Connecting to agent...');
 
-    // Retrieve local LLM overrides if configured
+    // Resolve model and credentials based on active selection
     let apiKey = '';
     let model = '';
     let baseUrl = '';
-    if (typeof window !== 'undefined') {
-      apiKey = localStorage.getItem('llm_api_key') || '';
-      model = localStorage.getItem('llm_model') || '';
-      baseUrl = localStorage.getItem('llm_base_url') || '';
+
+    const currentModelId = selectedModel;
+
+    if (currentModelId.startsWith('custom::') || currentModelId === 'custom') {
+      const targetModel = currentModelId.startsWith('custom::')
+        ? currentModelId.replace('custom::', '')
+        : undefined;
+      const custom = getCustomModelConfig(targetModel);
+      if (custom && (custom.apiKey || custom.model)) {
+        apiKey = custom.apiKey;
+        baseUrl = custom.baseUrl;
+        model = custom.model || 'gpt-4o';
+      } else {
+        model = DEFAULT_BLOCKHOST_MODEL;
+      }
+    } else {
+      // Using Blockhost curated models via automated OpenRouter credits gateway
+      model = currentModelId || DEFAULT_BLOCKHOST_MODEL;
+      apiKey = '';
+      baseUrl = '';
     }
 
     try {
+      const activeTarget = targetElement !== undefined ? targetElement : selectedElement;
       const response = await fetch(`/api/projects/${projectId}/chat`, {
         method: 'POST',
         credentials: 'same-origin',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           message: text,
+          images: images && images.length > 0 ? images : undefined,
+          uploaded_assets: uploadedAssets && uploadedAssets.length > 0 ? uploadedAssets : undefined,
+          target_element: activeTarget || undefined,
           api_key: apiKey || undefined,
           model: model || undefined,
           base_url: baseUrl || undefined,
@@ -216,6 +297,7 @@ export default function EditorPage() {
           clearTimeout(updateTimeout);
           updateTimeout = null;
         }
+        if (controller.signal.aborted) return;
         setMessages((prev) => {
           const next = [...prev];
           const last = next[next.length - 1];
@@ -242,7 +324,7 @@ export default function EditorPage() {
       let buffer = '';
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || controller.signal.aborted) break;
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
@@ -321,14 +403,20 @@ export default function EditorPage() {
       }
       flushTextUpdate();
     } catch (e: any) {
+      if (e?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: `> ⚠️ **Failed to complete request**: ${e.message}` },
       ]);
     } finally {
-      setIsStreaming(false);
-      setStreamingStatus('');
-      setPreviewKey((k) => k + 1);
+      if (streamAbortRef.current === controller) {
+        streamAbortRef.current = null;
+        setIsStreaming(false);
+        setStreamingStatus('');
+        setPreviewKey((k) => k + 1);
+      }
     }
   };
 
@@ -377,6 +465,11 @@ export default function EditorPage() {
             isStreaming={isStreaming}
             streamingStatus={streamingStatus}
             onOpenSettings={() => setShowSettings(true)}
+            selectedElement={selectedElement}
+            onClearSelectedElement={() => setSelectedElement(null)}
+            selectedModel={selectedModel}
+            onSelectModel={handleSelectModel}
+            customModelConfig={customModelConfig}
           />
         </div>
 
@@ -387,10 +480,12 @@ export default function EditorPage() {
               project={project}
               onRestartSandbox={handleRestartSandbox}
               previewKey={previewKey}
+              onFixWithAi={handleSendMessage}
+              onSelectElement={(el) => setSelectedElement(el)}
             />
           )}
 
-          {activeTab === 'code' && <CodePanel projectId={projectId} />}
+          {activeTab === 'code' && <CodePanel projectId={projectId} refreshTrigger={previewKey} />}
 
           {activeTab === 'logs' && <LogsPanel projectId={projectId} />}
 
@@ -412,6 +507,7 @@ export default function EditorPage() {
       <LLMSettingsModal
         isOpen={showSettings}
         onClose={() => setShowSettings(false)}
+        onConfigSaved={handleConfigSaved}
       />
 
       <DeployModal

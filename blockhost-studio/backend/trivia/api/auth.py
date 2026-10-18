@@ -228,12 +228,15 @@ async def verify_email(
     if not user:
         raise HTTPException(status_code=400, detail="Invalid email or verification code")
 
-    if user.email_verified_at is not None:
-        access_token = create_access_token(data={"sub": str(user.id)})
-        _set_auth_cookie(response, access_token)
-        return Token(access_token=access_token, token_type="bearer", user=_build_user_response(user))
-
     otp_hash = _verification_otp_hash(email=email, otp=payload.otp.strip())
+    if user.email_verified_at is not None:
+        if (
+            not user.email_verification_otp_hash
+            or user.email_verification_otp_hash != otp_hash
+            or _is_expired(user.email_verification_expires_at)
+        ):
+            raise HTTPException(status_code=400, detail="Email is already verified. Please sign in.")
+
     if user.email_verification_otp_hash != otp_hash:
         _count_failed_otp_attempt(email)
         raise HTTPException(status_code=400, detail="Invalid verification code")

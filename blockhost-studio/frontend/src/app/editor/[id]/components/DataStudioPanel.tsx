@@ -357,6 +357,12 @@ export default function DataStudioPanel({ projectId }: DataStudioPanelProps) {
               rows={4}
               value={sqlQuery}
               onChange={(e) => setSqlQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  handleExecuteSql();
+                }
+              }}
               placeholder="SELECT * FROM table LIMIT 10;"
               className="w-full p-3 bg-zinc-900 border border-zinc-800 rounded-xl text-xs font-mono text-white placeholder:text-zinc-600 focus:outline-none focus:border-pink-500/80 transition-colors resize-none"
             />

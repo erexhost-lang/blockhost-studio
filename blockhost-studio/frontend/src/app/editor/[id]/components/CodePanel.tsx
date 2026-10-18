@@ -21,13 +21,15 @@ import { apiFetch, FileItem } from '@/lib/api';
 
 interface CodePanelProps {
   projectId: string;
+  refreshTrigger?: number;
 }
 
-export default function CodePanel({ projectId }: CodePanelProps) {
+export default function CodePanel({ projectId, refreshTrigger }: CodePanelProps) {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(true);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<string>('');
+  const [isDirty, setIsDirty] = useState(false);
   const [loadingContent, setLoadingContent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -72,6 +74,15 @@ export default function CodePanel({ projectId }: CodePanelProps) {
     fetchFiles();
   }, [projectId]);
 
+  useEffect(() => {
+    if (!refreshTrigger) return;
+    fetchFiles();
+    if (selectedFile && !isDirty) {
+      loadFileContent(selectedFile);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshTrigger]);
+
   // Load content of selected file
   const loadFileContent = async (path: string) => {
     setSelectedFile(path);
@@ -81,6 +92,7 @@ export default function CodePanel({ projectId }: CodePanelProps) {
     try {
       const res = await apiFetch<{ content: string }>(`/api/projects/${projectId}/files/content?path=${encodeURIComponent(path)}`);
       setFileContent(res?.content || '');
+      setIsDirty(false);
     } catch (e: any) {
       setSaveError(e.message || 'Failed to read file content');
     } finally {
@@ -92,6 +104,7 @@ export default function CodePanel({ projectId }: CodePanelProps) {
   const closeFile = () => {
     setSelectedFile(null);
     setFileContent('');
+    setIsDirty(false);
     setSaveError(null);
     setSavedSuccess(false);
   };
@@ -135,6 +148,7 @@ export default function CodePanel({ projectId }: CodePanelProps) {
           content: fileContent,
         }),
       });
+      setIsDirty(false);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (e: any) {
@@ -313,7 +327,10 @@ export default function CodePanel({ projectId }: CodePanelProps) {
               theme="vs-dark"
               language={getLanguage(selectedFile)}
               value={fileContent}
-              onChange={(value) => setFileContent(value || '')}
+              onChange={(value) => {
+                setFileContent(value || '');
+                setIsDirty(true);
+              }}
               options={{
                 minimap: { enabled: false },
                 fontSize: 13,

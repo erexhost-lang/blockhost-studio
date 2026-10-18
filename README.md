@@ -1,143 +1,151 @@
-# 🎨 Blockhost Studio (formerly Trivia / PyLovable)
+# 🎨 Blockhost Studio
 
-> **The Fullstack Python Vibe-Coding Platform**  
-> *Turn natural language prompts into live, interactive Python web apps in seconds.*
-
----
-
-## 🌟 Overview
-
-**Blockhost Studio** is an AI-powered application generation platform built specifically for Python developers. Inspired by Lovable and v0, Blockhost Studio enables developers and non-technical creators to describe an app idea and watch it generate, run, and preview in real-time within an isolated Docker sandbox.
-
-- ⚡ **Instant Python Web Apps**: Built on the lightweight, reactive **Xania** Python fullstack framework with Tailwind CSS and Alpine.js.
-- 🐳 **Docker Sandboxing**: Every generated project runs in an isolated container with its own port binding, resource limits (CPU/RAM/PIDs), and live file-sync.
-- 🔐 **Unified Identity (SSO)**: Shares a unified PostgreSQL `users` table with **Blockhost Cloud PaaS** and **Blockhost CLI (`bh`)** with Argon2 password hashing and 6-digit email OTP verification.
-- ☁️ **One-Click Deployments**: Directly deploys to Blockhost Cloud (`blockhost.toml`) with automated Let's Encrypt SSL via Caddy.
-- 💻 **Terminal Pairing**: Pull and refine any Studio project locally using Blockhost CLI (`bh pull` and `bh dev`).
+> **The AI Vibe-Coding Platform for the Blockhost Ecosystem.**  
+> *Transform natural language ideas into fullstack applications, test them in live Docker sandboxes, and publish to Blockhost Cloud with one click.*
 
 ---
 
-## 🏗️ Architecture
+## 🌐 The Blockhost Ecosystem
+
+Blockhost Studio is the visual IDE pillar of the **Blockhost Ecosystem**:
 
 ```
-                          ┌──────────────────────────────┐
-                          │   BLOCKHOST STUDIO WEB UI    │
-                          │     (Xania + Alpine.js)      │
-                          └──────────────┬───────────────┘
-                                         │ HTTP / WebSockets
-                                         ▼
-┌────────────────────────────────────────────────────────────────────────────┐
-│                             FASTAPI BACKEND                                │
-│                                                                            │
-│  ┌──────────────────────┐ ┌──────────────────────┐ ┌─────────────────────┐ │
-│  │   Auth & Security    │ │   Project & Sandbox  │ │    LLM Synthesizer  │ │
-│  │ • Argon2 Password    │ │ • Docker Container   │ │ • Code Generation   │ │
-│  │ • 6-Digit Email OTP  │ │   Manager (Port Pool)│ │ • AST Verification  │ │
-│  │ • Shared JWT Secret  │ │ • Project Workspaces │ │ • Diff Applier      │ │
-│  └──────────┬───────────┘ └──────────┬───────────┘ └──────────┬──────────┘ │
-└─────────────┼────────────────────────┼────────────────────────┼────────────┘
-              │                        │                        │
-              ▼                        ▼                        ▼
-    ┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐
-    │  SHARED USERS DB │     │  DOCKER SANDBOX  │     │  BLOCKHOST PAAS  │
-    │  PostgreSQL/EC2  │     │ trivia-sandbox   │     │  Caddy + Docker  │
-    │  (Blockhost DB)  │     │ :latest          │     │  us-east-1       │
-    └──────────────────┘     └──────────────────┘     └──────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────────┐
+│                           CENTRAL IDENTITY & WALLET                               │
+│         Argon2id SSO • 6-Digit Email OTP • RS256/HMAC JWT • Platform Credits      │
+└────────────────────────────────────────┬──────────────────────────────────────────┘
+                                         │
+        ┌────────────────────────────────┼────────────────────────────────┐
+        ▼                                ▼                                ▼
+┌──────────────────────┐      ┌──────────────────────┐      ┌──────────────────────┐
+│   BLOCKHOST STUDIO   │      │    BLOCKHOST CLI     │      │   BLOCKHOST CLOUD    │
+│  (AI Vibe-Coding IDE)│      │  (Terminal AI & Dev) │      │  (Core PaaS Engine)  │
+│                      │      │                      │      │                      │
+│ • Natural Language UI│◄────►│ • Terminal AI (`bh`) │◄────►│ • Dynamic Ingress    │
+│ • Docker Sandboxes   │ sync │ • Local Dev Server   │ push │ • Blue/Green Deploys │
+│ • Live Web Preview   │`pull`│ • 1-Command Deploy   │`dep` │ • Managed Databases  │
+│ • 1-Click Publishing │      │ • Context Memory     │      │ • Rate-Limit Guards  │
+└──────────────────────┘      └──────────────────────┘      └──────────┬───────────┘
+                                                                       │
+                                                                       ▼
+                                                            ┌──────────────────────┐
+                                                            │ BLOCKHOST CLOUD VPS  │
+                                                            │ (Dedicated Compute)  │
+                                                            │                      │
+                                                            │ • Bare-Metal / VPS   │
+                                                            │ • Automated SSH/UFW  │
+                                                            │ • In-VM Metrics Agent│
+                                                            │ • Abuse Mitigation   │
+                                                            └──────────────────────┘
+```
+
+### The 4 Ecosystem Pillars:
+1. **[Blockhost PaaS](file:///home/seems/blockhost)**: The central compute engine, blue/green container runner, Caddy reverse proxy, and PostgreSQL/Redis database cluster.
+2. **[Blockhost Studio](file:///home/seems/trivia)** *(this repository)*: The visual canvas for rapid AI vibe-coding, live sandbox previews, and one-click cloud deploys.
+3. **[Blockhost CLI (`bh`)](file:///home/seems/Tiaga)**: Terminal pair programmer for offline hacking, local dev server (`bh dev`), and terminal deployments (`bh deploy`).
+4. **[Blockhost Cloud VPS](file:///home/seems/blockhost-vps)**: Managed infrastructure tier providing dedicated cloud instances and raw server compute.
+
+---
+
+## 🌟 What is Blockhost Studio?
+
+**Blockhost Studio** is a fullstack web IDE inspired by platforms like Lovable and v0. It allows creators to build and iterate on modern web applications simply by conversing with an autonomous AI agent:
+
+- 💬 **Conversational AI Builder**: Multi-turn agent that designs, generates, and patches code using AST-aware diffing.
+- 🐳 **Isolated Docker Sandboxes**: Every project gets an isolated container environment (`trivia-sandbox:latest`) with auto-assigned local ports and egress filtering.
+- 🔄 **Self-Healing Sandbox Engine**: Automatically builds the sandbox Docker image on laptop restart or node reboots if not found locally.
+- 👁️ **Live Interactive Preview**: Instant hot-reloading preview iframe with device toggles (desktop, tablet, mobile) and console logging.
+- 🚀 **1-Click PaaS Publishing**: Bundles the application workspace into a tarball and triggers a blue/green zero-downtime deployment to **Blockhost PaaS**.
+- ⏱️ **Abuse Prevention & Cooldown Timer**: Equipped with a 2-minute deployment rate-limit countdown timer (`Cooldown 1:45`) in the UI to prevent build spamming and race conditions.
+- 💻 **Terminal Interoperability**: Every project can be pulled and run locally via Blockhost CLI:
+  ```bash
+  tiaga pull <project-id>
+  ```
+
+---
+
+## 🏗️ Technical Architecture
+
+```
+┌────────────────────────────────────────────────────────┐
+│               STUDIO FRONTEND (Next.js 14)             │
+│   • Monaco Code Editor     • Chat & Agent Panel        │
+│   • Live Iframe Preview    • Publish & Cooldown Modal  │
+└───────────────────────────┬────────────────────────────┘
+                            │ HTTP / WebSocket (Port :3000 -> :8001)
+                            ▼
+┌────────────────────────────────────────────────────────┐
+│               STUDIO BACKEND (FastAPI)                 │
+│                                                        │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌───────┐ │
+│  │ LangGraph Agent  │  │ Sandbox Manager  │  │ Auth  │ │
+│  │ & Code Generator │  │ & Port Pool      │  │ & SSO │ │
+│  └─────────┬────────┘  └────────┬─────────┘  └───┬───┘ │
+└────────────┼────────────────────┼────────────────┼─────┘
+             │                    │                │
+             ▼                    ▼                ▼
+   ┌──────────────────┐ ┌──────────────────┐ ┌───────────────┐
+   │ AI Providers     │ │ Docker Sandbox   │ │ Blockhost PaaS│
+   │ (OpenAI, Claude, │ │ Container        │ │ API (:8080)   │
+   │  GLM, Gemini)    │ │ (:8000 -> :327xx)│ │ (Deployments) │
+   └──────────────────┘ └──────────────────┘ └───────────────┘
 ```
 
 ---
 
-## 🔐 Unified Authentication & Email Verification
-
-Blockhost Studio uses the unified identity schema shared with **Blockhost Cloud** and **Blockhost CLI (`bh`)**:
-
-1. **User Schema**: Matches Blockhost's `users` table (`id`, `email`, `auth_hash`, `nickname`, `email_verified_at`, `email_verification_otp_hash`, `blockcoin_balance`).
-2. **Password Security**: Uses Argon2id via `pwdlib` with transparent backwards compatibility for existing bcrypt hashes.
-3. **6-Digit Email OTP Verification**:
-   - New user registrations receive a 6-digit verification code via Gmail SMTP.
-   - Accounts require verification before full access is granted.
-   - Frontend includes an interactive 2-step registration and login modal with code resend options.
-4. **Shared JWT**: Blockhost Studio, Cloud, and CLI verify JWTs signed with `JWT_SECRET_KEY` using HMAC-SHA256 / RS256 JWKS (`sub: user_id`).
-
----
-
-## 🚀 Quick Start
+## 🛠️ Quickstart (Local Development)
 
 ### 1. Prerequisites
-- Python 3.12+
-- Docker Engine (for running sandboxes)
-- Gmail SMTP credentials (or dev console fallback)
+- Python 3.12+ & `uv` (or `virtualenv`)
+- Node.js 20+ & `npm`
+- Docker Engine
 
-### 2. Setup Environment
+### 2. Backend Setup
 ```bash
-cd blockhost-studio
+cd backend
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -e .
+
+# Start the FastAPI backend on port 8001
+uvicorn backend.trivia.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
-Configure `.env`:
+Configure `backend/.env`:
 ```env
-# Database & Auth
 DATABASE_URL=sqlite+aiosqlite:///./trivia.db
-# For production PostgreSQL:
-# DATABASE_URL=postgresql+asyncpg://postgres:password@your-ec2-ip:5432/blockhost
-JWT_SECRET=yoursecretkeyyoursecretkeyyoursecretkeyyoursecretkey
-
-# LLM Inference
-OPENAI_API_KEY=sk-...
-LLM_MODEL=gpt-4o
-
-# SMTP Email Verification
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your_email@gmail.com
-SMTP_PASSWORD=your_app_password
-SMTP_FROM_EMAIL=your_email@gmail.com
-
-# Docker Sandboxing
+BLOCKHOST_API_URL=http://127.0.0.1:8080
+JWT_SECRET=your-shared-jwt-secret-key
 USE_DOCKER_SANDBOX=True
 DOCKER_SANDBOX_IMAGE=trivia-sandbox:latest
 ```
 
-### 3. Build Sandbox Docker Image
+### 3. Frontend Setup
 ```bash
-docker build -t trivia-sandbox:latest -f sandbox.Dockerfile .
+cd frontend
+npm install
+
+# Start Next.js on port 3000
+npm run dev -- -p 3000
 ```
 
-### 4. Run Server
-```bash
-uvicorn backend.trivia.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-Access the dashboard at `http://localhost:8000`.
+Open `http://localhost:3000` in your browser.
 
 ---
 
 ## 📡 API Reference
 
-### Authentication Endpoints (`/api/auth`)
-| Method | Endpoint | Description |
+### Projects & Sandboxes (`/api/projects`)
+| Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Create a new user account; issues 6-digit verification email. |
-| `POST` | `/api/auth/verify-email` | Validate 6-digit OTP code and activate account. Returns JWT bearer token. |
-| `POST` | `/api/auth/resend-verification` | Request a fresh 6-digit verification code. |
-| `POST` | `/api/auth/login` | Authenticate with email and password. Returns 403 `verification_required` if unverified. |
-| `GET` | `/api/auth/me` | Retrieve authenticated user profile, credits, and verification status. |
-| `POST` | `/api/auth/logout` | Client sign-out endpoint. |
-
-### Project & Deployment Endpoints (`/api/projects`)
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/projects/` | List all projects belonging to the authenticated user. |
-| `POST` | `/api/projects/` | Create a new empty project workspace. |
-| `GET` | `/api/projects/{id}` | Get workspace files, sandbox port, and status. |
-| `POST` | `/api/projects/{id}/chat` | Send a prompt to the AI agent to edit or build the app. |
-| `POST` | `/api/projects/{id}/deploy` | Deploy workspace directly to Blockhost Cloud PaaS. |
-| `POST` | `/api/projects/{id}/sync` | Sync local bundle uploaded from Blockhost CLI (`bh deploy`). |
+| `/api/projects` | `GET` / `POST` | List projects or create a new project |
+| `/api/projects/{id}` | `GET` | Get workspace files, sandbox port, and live URL |
+| `/api/projects/{id}/chat` | `POST` | Send prompt to AI agent to generate or patch code |
+| `/api/projects/{id}/deploy` | `POST` | Bundle and trigger Blockhost PaaS deploy (enforces 120s cooldown) |
+| `/api/projects/{id}/deployment-status` | `GET` | Poll live build state and remaining cooldown seconds |
+| `/api/projects/{id}/sync` | `POST` | Receive `.tar.gz` bundle pushed from Blockhost CLI |
 
 ---
 
 ## 📄 License
-
 Proprietary © Seems Engineering. All rights reserved.

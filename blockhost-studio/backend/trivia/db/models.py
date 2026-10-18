@@ -18,6 +18,7 @@ class User(Base):
     phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     referrer_code: Mapped[Optional[str]] = mapped_column(String(16), unique=True, index=True, nullable=True)
     blockcoin_balance: Mapped[int] = mapped_column(Integer, default=0)
+    ai_credits_balance: Mapped[int] = mapped_column(Integer, default=0)
     auth_provider: Mapped[str] = mapped_column(String(32), default="local")
     google_sub: Mapped[Optional[str]] = mapped_column(String(128), unique=True, index=True, nullable=True)
     email_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -28,6 +29,7 @@ class User(Base):
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     plan: Mapped[str] = mapped_column(String, default="free")
+    plan_tier: Mapped[str] = mapped_column(String, default="SANDBOX")
 
     @property
     def auth_hash(self) -> str:

@@ -233,3 +233,90 @@ def test_sandbox_manager_accepts_real_uuid_paths(tmp_path):
 
     pid = str(uuid.uuid4())
     assert mgr_mod._validate_project_id(pid) == pid
+
+
+# ---------------------------------------------------------------------------
+# Round 2 Audit Regression Tests
+# ---------------------------------------------------------------------------
+
+
+def test_validate_db_target_rejects_unsupported_scheme(tmp_path):
+    from backend.trivia.api.projects import _validate_db_target
+
+    with pytest.raises(HTTPException) as exc:
+        _validate_db_target("http://127.0.0.1:8000/db", _ws(tmp_path))
+    assert exc.value.status_code == 400
+    assert "Unsupported database URL scheme" in exc.value.detail
+
+
+def test_validate_db_target_rejects_postgresql_psycopg_private_host(tmp_path, monkeypatch):
+    from backend.trivia.api.projects import _validate_db_target
+
+    monkeypatch.setattr(settings, "DB_STUDIO_ALLOW_PRIVATE_HOSTS", False, raising=False)
+    monkeypatch.setattr(settings, "DB_STUDIO_ALLOWED_HOSTS", "", raising=False)
+
+    with pytest.raises(HTTPException) as exc:
+        _validate_db_target("postgresql+psycopg://u:p@127.0.0.1:5432/app", _ws(tmp_path))
+    assert exc.value.status_code == 400
+
+
+def test_validate_db_target_rejects_uppercase_scheme_private_host(tmp_path, monkeypatch):
+    from backend.trivia.api.projects import _validate_db_target
+
+    monkeypatch.setattr(settings, "DB_STUDIO_ALLOW_PRIVATE_HOSTS", False, raising=False)
+    monkeypatch.setattr(settings, "DB_STUDIO_ALLOWED_HOSTS", "", raising=False)
+
+    with pytest.raises(HTTPException) as exc:
+        _validate_db_target("POSTGRESQL://u:p@127.0.0.1:5432/app", _ws(tmp_path))
+    assert exc.value.status_code == 400
+
+
+def test_sqlite_authorizer_denies_attach_database(tmp_path):
+    import sqlite3
+    from backend.trivia.agent.tools import create_workspace_tools
+
+    ws = _ws(tmp_path)
+    db_file = ws / "db.sqlite3"
+    conn = sqlite3.connect(str(db_file))
+    conn.execute("CREATE TABLE test (id INT);")
+    conn.commit()
+    conn.close()
+
+    tools = {t.name: t for t in create_workspace_tools(str(ws))}
+    res = tools["execute_sql"].invoke({"sql_query": f"ATTACH DATABASE '{tmp_path / 'other.db'}' AS other;"})
+    assert "not authorized" in res.lower() or "error" in res.lower()
+
+
+def test_openrouter_model_normalization():
+    from backend.trivia.agent.graph import get_chat_model
+
+    llm = get_chat_model(
+        model="gpt-4o",
+        api_key="sk-or-v1-test",
+        base_url="https://openrouter.ai/api/v1",
+    )
+    assert llm.model == "openrouter/openai/gpt-4o"
+
+
+def test_build_graph_is_byok_false_enables_platform_run():
+    from backend.trivia.agent.graph import build_graph
+
+    graph = build_graph(
+        workspace_path="/tmp",
+        api_key="sk-or-v1-test",
+        base_url="https://openrouter.ai/api/v1",
+        is_byok=False,
+    )
+    assert hasattr(graph, "usage_totals")
+
+
+def test_select_optimal_model_defaults_and_tweaks():
+    from backend.trivia.api.chat import _select_optimal_model
+
+    tweak_prompt = "change button color to blue"
+    build_prompt = "Build a complete real-time dashboard with charts and authentication"
+
+    assert "mini" in _select_optimal_model(None, tweak_prompt).lower()
+    assert "mini" not in _select_optimal_model(None, build_prompt).lower()
+    assert _select_optimal_model("anthropic/claude-3.5-sonnet", tweak_prompt) == "anthropic/claude-3.5-sonnet"
+

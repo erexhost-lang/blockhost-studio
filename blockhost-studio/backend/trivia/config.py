@@ -5,12 +5,14 @@ from typing import Optional
 _PYLOVABLE_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_DB_PATH = _PYLOVABLE_ROOT / "trivia.db"
 _DEFAULT_SNAPSHOTS_DIR = _PYLOVABLE_ROOT / "snapshots"
+_DEFAULT_WORKSPACES_DIR = _PYLOVABLE_ROOT / "workspaces"
 
 
 class Settings(BaseSettings):
     DATABASE_URL: str = f"sqlite+aiosqlite:///{_DEFAULT_DB_PATH}"
     # Content-addressed version snapshot blobs (tar.gz per version).
     SNAPSHOTS_DIR: Path = _DEFAULT_SNAPSHOTS_DIR
+    WORKSPACES_DIR: Path = _DEFAULT_WORKSPACES_DIR
     # Prefer JWT_SECRET; JWT_SECRET_KEY is accepted as an alias so Blockhost Studio and
     # Blockhost can share one env value (`JWT_SECRET_KEY` on Blockhost).
     # No default on purpose: dev.sh generates one into .env, and production validation

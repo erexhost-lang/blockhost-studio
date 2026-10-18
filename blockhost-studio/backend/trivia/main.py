@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import Counter, Histogram
-from backend.trivia.api import auth, health, projects, chat, credits
+from backend.trivia.api import auth, health, projects, chat, credits, preview, assets
 from backend.trivia.config import settings
 from backend.trivia.core.production import validate_production_settings
 from backend.trivia.sandbox.manager import sandbox_manager
@@ -121,8 +121,8 @@ LATENCY = Histogram(
 
 @app.middleware("http")
 async def _metrics_middleware(request: Request, call_next):
-    # Template: normalize path (never label raw project ids).
-    path = request.scope.get("route").path if request.scope.get("route") else request.url.path
+    route = request.scope.get("route")
+    path = route.path if route else "unmatched_route"
     start = time.perf_counter()
     try:
         response = await call_next(request)
@@ -161,8 +161,10 @@ async def metrics(request: Request):
 app.include_router(auth.router, prefix="/api")
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(projects.router, prefix="/api")
+app.include_router(assets.router, prefix="/api")
 app.include_router(chat.router, prefix="/api/projects", tags=["chat"])
 app.include_router(credits.router)
+app.include_router(preview.router)
 
 if __name__ == "__main__":
     import uvicorn

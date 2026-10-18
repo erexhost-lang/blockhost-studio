@@ -155,3 +155,59 @@ def test_settle_spend_402_raises(platform_settings, monkeypatch):
 
 def test_settle_spend_noop_without_config(monkeypatch):
     asyncio.run(_run_settle_spend_noop_without_config(monkeypatch))
+
+
+def test_get_model_credit_cost():
+    assert credits_svc.get_model_credit_cost("google/gemini-2.5-flash") == 1
+    assert credits_svc.get_model_credit_cost("deepseek/deepseek-chat") == 1
+    assert credits_svc.get_model_credit_cost("anthropic/claude-3.5-sonnet") == 5
+    assert credits_svc.get_model_credit_cost("claude-3.7-sonnet") == 5
+    assert credits_svc.get_model_credit_cost("openai/gpt-4o") == 5
+
+
+def test_meter_prompt_byok():
+    async def _run():
+        res = await credits_svc.meter_prompt(
+            user_id=uuid.uuid4(),
+            model="anthropic/claude-3.5-sonnet",
+            is_byok=True,
+        )
+        assert res["charged_credits"] == 0
+        assert res["mode"] == "byok"
+    asyncio.run(_run())
+
+
+def test_meter_prompt_managed_success(platform_settings, monkeypatch):
+    async def _run():
+        resp = MagicMock(status_code=200, json=lambda: {"charged_credits": 1, "balance": 499, "mode": "managed"})
+        client = _mock_client(post_response=resp)
+        monkeypatch.setattr(credits_svc.httpx, "AsyncClient", lambda timeout: client)
+        refresh = AsyncMock()
+        monkeypatch.setattr(credits_svc, "_refresh_local_ai_credits_balance", refresh)
+
+        res = await credits_svc.meter_prompt(
+            user_id=uuid.uuid4(),
+            model="deepseek/deepseek-chat",
+            is_byok=False,
+        )
+        assert res["charged_credits"] == 1
+        assert res["balance"] == 499
+        refresh.assert_awaited_once()
+    asyncio.run(_run())
+
+
+def test_meter_prompt_managed_exhausted(platform_settings, monkeypatch):
+    async def _run():
+        resp = MagicMock(status_code=402, json=lambda: {"detail": "insufficient_ai_credits"})
+        client = _mock_client(post_response=resp)
+        monkeypatch.setattr(credits_svc.httpx, "AsyncClient", lambda timeout: client)
+
+        with pytest.raises(credits_svc.CreditSpendError) as exc_info:
+            await credits_svc.meter_prompt(
+                user_id=uuid.uuid4(),
+                model="claude-3.5-sonnet",
+                is_byok=False,
+            )
+        assert "AI credits exhausted" in str(exc_info.value)
+    asyncio.run(_run())
+

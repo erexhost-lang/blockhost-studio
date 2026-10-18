@@ -19,16 +19,32 @@ import {
   Search,
   Terminal,
   FileInput,
+  X,
+  Image as ImageIcon,
+  Crosshair,
+  Settings,
+  Sparkles,
 } from 'lucide-react';
-import { ChatMessage } from '@/lib/api';
+import { ChatMessage, AssetItem, TargetElement, uploadProjectAsset } from '@/lib/api';
+import { BLOCKHOST_MODELS, CustomModelConfig, getCustomModels } from '@/lib/models';
 
 interface ChatPanelProps {
   projectId: string;
   messages: ChatMessage[];
-  onSendMessage: (text: string) => void;
+  onSendMessage: (
+    text: string,
+    images?: string[],
+    uploadedAssets?: AssetItem[],
+    targetElement?: TargetElement | null
+  ) => void;
   isStreaming: boolean;
   streamingStatus: string;
   onOpenSettings: () => void;
+  selectedElement?: TargetElement | null;
+  onClearSelectedElement?: () => void;
+  selectedModel?: string;
+  onSelectModel?: (id: string) => void;
+  customModelConfig?: CustomModelConfig | null;
 }
 
 const STARTER_PROMPTS = [
@@ -182,10 +198,77 @@ export default function ChatPanel({
   isStreaming,
   streamingStatus,
   onOpenSettings,
+  selectedElement,
+  onClearSelectedElement,
+  selectedModel = 'anthropic/claude-3.5-sonnet',
+  onSelectModel,
+  customModelConfig,
 }: ChatPanelProps) {
   const [input, setInput] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [uploadedAssets, setUploadedAssets] = useState<AssetItem[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    if (modelMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [modelMenuOpen]);
+
+  const processAndUploadFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (result) {
+        setImages((prev) => [...prev, result]);
+      }
+    };
+    reader.readAsDataURL(file);
+
+    setUploading(true);
+    try {
+      const asset = await uploadProjectAsset(projectId, file);
+      setUploadedAssets((prev) => [...prev, asset]);
+    } catch (err) {
+      console.error('Failed to upload image asset to workspace:', err);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => {
+      processAndUploadFile(file);
+    });
+    e.target.value = '';
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const file = items[i].getAsFile();
+        if (file) {
+          processAndUploadFile(file);
+        }
+      }
+    }
+  };
 
   const scrollToBottom = () => {
     if (messagesContainerRef.current) {
@@ -200,9 +283,27 @@ export default function ChatPanel({
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const text = input.trim();
-    if (!text || isStreaming) return;
-    onSendMessage(text);
+    if ((!text && images.length === 0) || isStreaming || uploading) return;
+
+    let defaultPrompt = '';
+    if (selectedElement) {
+      defaultPrompt = `Update the selected <${selectedElement.tag}> element.`;
+    } else if (uploadedAssets.length > 0) {
+      defaultPrompt = `Please use my uploaded image (${uploadedAssets[0].filename}) in the application.`;
+    } else {
+      defaultPrompt = 'Please inspect the attached reference image and build the exact design in the workspace.';
+    }
+
+    onSendMessage(
+      text || defaultPrompt,
+      images.length > 0 ? images : undefined,
+      uploadedAssets.length > 0 ? uploadedAssets : undefined,
+      selectedElement
+    );
     setInput('');
+    setImages([]);
+    setUploadedAssets([]);
+    onClearSelectedElement?.();
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -223,26 +324,211 @@ export default function ChatPanel({
 
   const showFollowUps = !isStreaming && messages.length > 0;
 
+  const customModels = typeof window !== 'undefined' ? getCustomModels() : [];
+  const selectedCustom = selectedModel?.startsWith('custom::')
+    ? customModels.find((m) => m.model === selectedModel.replace('custom::', ''))
+    : (selectedModel === 'custom' ? (customModelConfig || customModels[0]) : null);
+  const isCustomSelected = Boolean(selectedCustom);
+  const activeBlockhostModel = BLOCKHOST_MODELS.find((m) => m.id === selectedModel);
+  const hasCustomConfig = customModels.length > 0 || Boolean(
+    customModelConfig && (customModelConfig.apiKey || customModelConfig.model)
+  );
+
+  const activeModelDisplay = isCustomSelected && selectedCustom
+    ? {
+        name: selectedCustom.label || selectedCustom.model || 'Custom Model',
+        badge: 'BYOK',
+        isCustom: true,
+      }
+    : activeBlockhostModel
+    ? {
+        name: activeBlockhostModel.name,
+        badge: activeBlockhostModel.badge || activeBlockhostModel.provider,
+        isCustom: false,
+      }
+    : {
+        name: 'Claude 3.5 Sonnet',
+        badge: 'Popular',
+        isCustom: false,
+      };
+
   return (
     <div className="flex h-full flex-col overflow-hidden border-r border-zinc-800/80 bg-zinc-950">
       {/* Header */}
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-900/40 px-4">
-        <div className="flex items-center gap-2">
-          <span className="flex h-5 w-5 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300">
-            <Bot className="h-3.5 w-3.5" />
-          </span>
-          <span className="text-xs font-semibold text-zinc-200">Assistant</span>
-          <span className="font-mono text-[10px] text-zinc-600">LangGraph</span>
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-900/40 px-3">
+        {/* Model Selector Dropdown */}
+        <div className="relative" ref={modelMenuRef}>
+          <button
+            type="button"
+            onClick={() => setModelMenuOpen((open) => !open)}
+            aria-label="Select AI model"
+            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800"
+          >
+            {activeModelDisplay.isCustom ? (
+              <span className="flex h-4 w-4 items-center justify-center rounded bg-amber-500/20 text-[10px]">
+                🔑
+              </span>
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+            )}
+            <span className="max-w-[130px] truncate font-medium">
+              {activeModelDisplay.name}
+            </span>
+            <ChevronDown
+              className={`h-3 w-3 text-zinc-400 transition-transform ${
+                modelMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {/* Model Selector Menu */}
+          {modelMenuOpen && (
+            <div className="absolute left-0 top-full z-50 mt-1.5 w-72 max-h-[380px] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-100">
+              {/* Group 1: Blockhost Models */}
+              <div className="flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                <span className="flex items-center gap-1">
+                  <Sparkles className="h-3 w-3 text-emerald-400" /> Blockhost Models
+                </span>
+                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-400">
+                  Credits
+                </span>
+              </div>
+              <div className="mt-1 space-y-0.5">
+                {BLOCKHOST_MODELS.map((m) => {
+                  const isSelected = selectedModel === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectModel?.(m.id);
+                        setModelMenuOpen(false);
+                      }}
+                      className={`flex w-full items-start justify-between rounded-lg px-2 py-1.5 text-left text-xs transition ${
+                        isSelected
+                          ? 'bg-zinc-800/90 text-white font-medium'
+                          : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                      }`}
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate">{m.name}</span>
+                          {m.badge && (
+                            <span className="rounded bg-zinc-800 px-1 py-0.2 text-[9px] text-zinc-400">
+                              {m.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="truncate text-[10px] text-zinc-500">
+                          {m.description}
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Group 2: Your Models (BYOK) */}
+              <div className="mt-2 flex items-center justify-between border-t border-zinc-800/80 px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                <span className="flex items-center gap-1">
+                  <Key className="h-3 w-3 text-amber-400" /> Your Models
+                </span>
+                <span className="rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] text-amber-400">
+                  BYOK
+                </span>
+              </div>
+
+              <div className="mt-1">
+                {customModels.length > 0 ? (
+                  <>
+                    {customModels.map((cm) => {
+                      const modelKey = `custom::${cm.model}`;
+                      const isSelected = selectedModel === modelKey || (selectedModel === 'custom' && customModels[0].model === cm.model);
+                      return (
+                        <button
+                          key={cm.model}
+                          type="button"
+                          onClick={() => {
+                            onSelectModel?.(modelKey);
+                            setModelMenuOpen(false);
+                          }}
+                          className={`flex w-full items-start justify-between rounded-lg px-2 py-1.5 text-left text-xs transition ${
+                            isSelected
+                              ? 'bg-zinc-800/90 text-white font-medium'
+                              : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                          }`}
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate">
+                                {cm.label || cm.model}
+                              </span>
+                              <span className="rounded bg-amber-500/10 px-1 py-0.2 text-[9px] text-amber-400">
+                                Custom
+                              </span>
+                            </div>
+                            <div className="truncate text-[10px] text-zinc-500">
+                              {cm.model} • {cm.baseUrl || 'Direct API'}
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          )}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        onOpenSettings();
+                      }}
+                      className="mt-1 flex w-full items-center justify-center gap-1 rounded-md py-1 text-[11px] text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-200"
+                    >
+                      <Settings className="h-3 w-3" />
+                      <span>Manage Models…</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModelMenuOpen(false);
+                      onOpenSettings();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg border border-dashed border-zinc-800 bg-zinc-900/40 p-2 text-left transition hover:border-zinc-700 hover:bg-zinc-900"
+                  >
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-amber-500/10 text-amber-400">
+                      <Plus className="h-3.5 w-3.5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-medium text-zinc-300">
+                        Add Custom Model / Key
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        Use your own OpenAI, Anthropic, or DeepSeek API key
+                      </div>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
-        <button
-          onClick={onOpenSettings}
-          title="Configure API key / model"
-          className="flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[10px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-        >
-          <Key className="h-3 w-3" />
-          <span>API Key</span>
-        </button>
+        {/* Right side: Settings button */}
+        <div className="flex items-center gap-1">
+          <button
+            onClick={onOpenSettings}
+            title="Settings (API Key & LLM)"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/60 text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Messages Feed */}
@@ -288,6 +574,18 @@ export default function ChatPanel({
                 {msg.role === 'user' ? (
                   <div className="flex justify-end">
                     <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-800 px-3 py-2 text-xs leading-relaxed text-zinc-100">
+                      {msg.images && msg.images.length > 0 && (
+                        <div className="mb-2 flex flex-wrap gap-1.5">
+                          {msg.images.map((img, imgIdx) => (
+                            <img
+                              key={imgIdx}
+                              src={img}
+                              alt="Attachment"
+                              className="max-h-40 rounded-lg border border-zinc-700 object-contain"
+                            />
+                          ))}
+                        </div>
+                      )}
                       {msg.content}
                     </div>
                   </div>
@@ -393,23 +691,90 @@ export default function ChatPanel({
 
       {/* Input — Firebase-Studio style */}
       <div className="shrink-0 p-3">
+        {/* Selected Element Pill for Click-to-Inspect */}
+        {selectedElement && (
+          <div className="mb-2 flex items-center justify-between px-3 py-1.5 bg-pink-950/40 border border-pink-500/40 rounded-xl text-xs text-pink-300 animate-in fade-in">
+            <div className="flex items-center gap-1.5 truncate">
+              <Crosshair className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+              <span className="font-mono font-bold text-white">&lt;{selectedElement.tag}&gt;</span>
+              <span className="truncate text-zinc-400 text-[11px]">
+                {selectedElement.text ? `"${selectedElement.text}"` : selectedElement.className || selectedElement.selector}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClearSelectedElement}
+              className="text-zinc-400 hover:text-white p-0.5 rounded transition-colors"
+              title="Clear target element"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Thumbnail Preview Bar for Attached Images */}
+        {images.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2 px-1">
+            {images.map((img, idx) => {
+              const asset = uploadedAssets[idx];
+              return (
+                <div key={idx} className="relative group rounded-lg overflow-hidden border border-zinc-700 bg-zinc-900 shadow-sm">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img} alt="Attached reference" className="h-16 w-16 object-cover" />
+                  {asset ? (
+                    <span className="absolute bottom-0 inset-x-0 truncate bg-black/80 px-1 py-0.5 text-[9px] font-mono text-emerald-400 text-center">
+                      {asset.filename}
+                    </span>
+                  ) : (
+                    <span className="absolute bottom-0 inset-x-0 truncate bg-black/80 px-1 py-0.5 text-[9px] font-mono text-zinc-400 text-center flex items-center justify-center gap-1">
+                      <Loader2 className="w-2.5 h-2.5 animate-spin" /> Uploading...
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImages((prev) => prev.filter((_, i) => i !== idx));
+                      setUploadedAssets((prev) => prev.filter((_, i) => i !== idx));
+                    }}
+                    className="absolute top-1 right-1 rounded-full bg-black/80 p-0.5 text-zinc-300 hover:text-white transition-colors"
+                    title="Remove image"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <form
           onSubmit={handleSubmit}
           className="flex items-end gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/60 px-3 py-2.5 transition-colors focus-within:border-zinc-600"
         >
-          <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-800 text-zinc-500"
-            title="Attach (coming soon)"
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handleFileSelect}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600 hover:bg-zinc-800 transition-colors cursor-pointer"
+            title="Attach reference image / wireframe"
           >
             <Plus className="h-4 w-4" />
-          </span>
+          </button>
           <textarea
             ref={textareaRef}
             rows={1}
             value={input}
             onChange={handleInputResize}
             onKeyDown={handleKeyDown}
-            placeholder="Make changes, add new features, ask for anything"
+            onPaste={handlePaste}
+            placeholder="Make changes, ask for anything, or paste an image"
             className="max-h-36 flex-1 resize-none bg-transparent py-2 text-xs text-white placeholder:text-zinc-600 focus:outline-none"
           />
           <button
@@ -421,10 +786,10 @@ export default function ChatPanel({
           </button>
           <button
             type="submit"
-            disabled={!input.trim() || isStreaming}
+            disabled={(!input.trim() && images.length === 0 && !selectedElement) || isStreaming || uploading}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black transition-colors hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-600"
           >
-            {isStreaming ? (
+            {isStreaming || uploading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <ArrowUp className="h-4 w-4" />
@@ -432,7 +797,7 @@ export default function ChatPanel({
           </button>
         </form>
         <p className="mt-1.5 text-center text-[10px] text-zinc-700">
-          Enter to send · Shift+Enter for a new line
+          Enter to send · Shift+Enter for a new line · Click + or paste image from clipboard
         </p>
       </div>
     </div>

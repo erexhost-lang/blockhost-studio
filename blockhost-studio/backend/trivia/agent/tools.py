@@ -186,13 +186,28 @@ def create_workspace_tools(workspace_path: str):
         except Exception as e:
             return f"Error deleting file '{file_path}': {str(e)}"
 
+    def _sqlite_authorizer(action, arg1, arg2, dbname, source):
+        import sqlite3 as _sqlite3
+        if action in (_sqlite3.SQLITE_ATTACH, _sqlite3.SQLITE_DETACH):
+            return _sqlite3.SQLITE_DENY
+        return _sqlite3.SQLITE_OK
+
     @tool
     def read_sandbox_logs(max_lines: int = 40) -> str:
         """Reads recent runtime output and error logs from the running sandbox server."""
         try:
             log_path = base_dir / "sandbox.log"
             if not log_path.exists():
-                return "No sandbox logs available yet."
+                from backend.trivia.sandbox.manager import sandbox_manager
+                try:
+                    docker_logs = sandbox_manager.get_sandbox_logs(base_dir.name, max_lines=max_lines)
+                except Exception:
+                    docker_logs = ""
+                if not docker_logs or not docker_logs.strip():
+                    return "No sandbox logs available yet."
+                lines = docker_logs.splitlines()
+                tail = lines[-max_lines:] if len(lines) > max_lines else lines
+                return "Recent Sandbox Logs:\n" + "\n".join(tail)
             
             lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
             tail = lines[-max_lines:] if len(lines) > max_lines else lines
@@ -280,16 +295,20 @@ def create_workspace_tools(workspace_path: str):
                 return "Database file 'db.sqlite3' does not exist yet in workspace."
             import sqlite3
             conn = sqlite3.connect(str(db_path))
+            conn.set_authorizer(_sqlite_authorizer)
             cursor = conn.cursor()
             cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';")
             tables = [r[0] for r in cursor.fetchall()]
             if not tables:
+                conn.close()
                 return "Database 'db.sqlite3' is active but has no user tables."
             summary = []
             for t in tables:
-                cursor.execute(f"PRAGMA table_info('{t}');")
+                safe_t_single = t.replace("'", "''")
+                safe_t_double = t.replace('"', '""')
+                cursor.execute(f"PRAGMA table_info('{safe_t_single}');")
                 cols = [f"{col[1]} ({col[2]})" for col in cursor.fetchall()]
-                cursor.execute(f"SELECT COUNT(*) FROM '{t}';")
+                cursor.execute(f'SELECT COUNT(*) FROM "{safe_t_double}";')
                 count = cursor.fetchone()[0]
                 summary.append(f"Table '{t}' ({count} rows):\n  Columns: {', '.join(cols)}")
             conn.close()
@@ -306,6 +325,7 @@ def create_workspace_tools(workspace_path: str):
             db_path = base_dir / "db.sqlite3"
             import sqlite3
             conn = sqlite3.connect(str(db_path))
+            conn.set_authorizer(_sqlite_authorizer)
             cursor = conn.cursor()
             cursor.execute(sql_query)
             if sql_query.strip().upper().startswith("SELECT") or "PRAGMA" in sql_query.upper():
@@ -324,15 +344,131 @@ def create_workspace_tools(workspace_path: str):
         except Exception as e:
             return f"SQL execution error: {str(e)}"
 
+    @tool
+    def lookup_design_snippet(category: str, snippet_key: str) -> str:
+        """Looks up compact usage docs for a PREINSTALLED UI component or composition recipe.
+        Prefer this over writing raw Tailwind from scratch — the components already exist in the workspace.
+        - category='ui': shadcn/ui primitives (button, card, input, textarea, label, badge, table, tabs,
+          dialog, dropdown_menu, avatar, switch, tooltip, progress, separator, skeleton)
+        - category='magicui': motion effects (marquee, shimmer_button, animated_gradient_text, border_beam,
+          number_ticker, blur_fade, bento_grid, dot_pattern, grid_pattern)
+        - category='recipe': composition outlines (hero_landing, stats_metrics, data_table, pricing_tiers,
+          auth_card, dashboard_shell). snippet_key 'all' lists every entry in the category."""
+        from backend.trivia.agent import component_catalog as catalog
+
+        if category.strip().lower() in ("image", "images", "photo", "photos"):
+            if snippet_key.strip().lower() == "all":
+                return "Available image placeholder categories: " + catalog.list_image_categories() + "\nCall `lookup_design_snippet('image', '<category>')`."
+            return catalog.get_image_collection(snippet_key)
+
+        if category.strip().lower() == "recipe":
+            if snippet_key.strip().lower() == "all":
+                return "Available recipes: " + ", ".join(
+                    f"{k} — {v[:70]}..." for k, v in catalog.RECIPES.items()
+                )
+            recipe = catalog.get_recipe(snippet_key)
+            if not recipe:
+                return f"Recipe '{snippet_key}' not found. Available recipes: {catalog.list_recipes()}"
+            return f"Composition recipe `{snippet_key}`:\n{recipe}"
+
+        if snippet_key.strip().lower() == "all":
+            available = catalog.list_components()
+            scope = available.get(category.strip().lower())
+            if scope is None:
+                return (
+                    f"Unknown category '{category}'. Use 'ui', 'magicui', 'recipe', or 'image'. "
+                    f"Available components: {available}"
+                )
+            return f"Preinstalled {category} components: " + ", ".join(scope)
+
+        doc = catalog.get_component_doc(category, snippet_key)
+        if not doc:
+            available = catalog.list_components()
+            return (
+                f"Component '{category}/{snippet_key}' not found. Available: {available}. "
+                "If you need a package that is not preinstalled, call install_npm_package."
+            )
+        return f"{doc}\n\n(The component is already importable — do NOT rewrite its implementation, just import and compose it.)"
+
+    @tool
+    def apply_theme_preset(palette: str) -> str:
+        """Applies a named theme preset by rewriting the semantic CSS variables in src/index.css
+        (hot-reloads the preview instantly). Available palettes:
+        zinc_emerald (neutral SaaS), midnight_violet (dark premium AI), ocean_blue (fintech/enterprise),
+        ember_sunset (warm commerce), rose_dawn (fashion/media), forest_green (finance/health).
+        Use for every new app so it never ships the default look; light/dark variants are both updated."""
+        from backend.trivia.agent.component_catalog import THEME_PRESETS, apply_theme_to_css
+
+        palette_key = palette.strip().lower()
+        if palette_key not in THEME_PRESETS:
+            from backend.trivia.agent.component_catalog import theme_preset_list
+            return f"Unknown palette '{palette}'. Available: {theme_preset_list()}"
+
+        css_path = base_dir / "src" / "index.css"
+        if not css_path.exists():
+            return "Error: src/index.css does not exist in this workspace."
+        css = css_path.read_text(encoding="utf-8")
+        try:
+            css_path.write_text(apply_theme_to_css(css, palette_key), encoding="utf-8")
+        except ValueError as exc:
+            return f"Error applying theme: {exc}"
+        preset = THEME_PRESETS[palette_key]
+        return (
+            f"Theme '{palette_key}' applied to src/index.css ({preset.vibe}) — light and dark variants "
+            "updated, preview hot-reloaded. Dark mode is active via <html class=\"dark\">; remove that "
+            "class in index.html if the user wants the light variant."
+        )
+
+    @tool
+    def install_npm_package(package_name: str) -> str:
+        """Installs an npm package into the workspace sandbox with `npm install` (e.g. 'sonner',
+        '@radix-ui/react-select', 'recharts@^2'). Only needed for packages NOT already preinstalled —
+        the whole shadcn/ui and Magic UI kit is already available."""
+        import re as _re
+
+        clean_name = package_name.strip()
+        if not _re.match(r"^(@[A-Za-z0-9._/-]+|[A-Za-z0-9._-]+)(@[A-Za-z0-9.^~*+_-]+)?$", clean_name):
+            return f"Invalid npm package name: {clean_name}"
+
+        from backend.trivia.sandbox.manager import sandbox_manager
+        code, stdout, stderr = sandbox_manager.exec_in_sandbox(
+            project_id,
+            ["npm", "install", "--no-audit", "--no-fund", "--loglevel=error", clean_name],
+            workdir="/workspace",
+            timeout=180,
+        )
+        if code == 0:
+            return f"Successfully installed '{clean_name}'. Import it directly in your components."
+        output = (stderr or stdout or "").strip()
+        if len(output) > 800:
+            output = output[-800:]
+        return f"Error installing '{clean_name}' (exit {code}):\n{output}"
+
+    @tool
+    def list_project_assets() -> str:
+        """Lists all user-uploaded images and media assets available in `public/uploads/`.
+        Returns their web paths (e.g. '/uploads/my_photo.png') which can be used directly as image src in React."""
+        uploads_dir = base_dir / "public" / "uploads"
+        if not uploads_dir.exists():
+            return "No uploaded assets found in workspace (`public/uploads/` is empty or does not exist)."
+        files = [f.name for f in uploads_dir.iterdir() if f.is_file() and not f.name.startswith(".")]
+        if not files:
+            return "No uploaded assets found in `public/uploads/`."
+        return "Available uploaded assets:\n" + "\n".join(f"- /uploads/{f}" for f in sorted(files))
+
     return [
-        list_files, 
-        read_file, 
-        write_file, 
-        edit_file, 
-        delete_file, 
-        read_sandbox_logs, 
-        verify_workspace, 
+        list_files,
+        read_file,
+        write_file,
+        edit_file,
+        delete_file,
+        read_sandbox_logs,
+        verify_workspace,
         install_package,
+        install_npm_package,
+        apply_theme_preset,
         inspect_database,
         execute_sql,
+        lookup_design_snippet,
+        list_project_assets,
     ]

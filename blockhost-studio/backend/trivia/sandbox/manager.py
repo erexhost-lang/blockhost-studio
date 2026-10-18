@@ -72,8 +72,11 @@ def sandbox_network_args(mode: str) -> tuple[list[str], list[str]]:
 
 
 class SandboxManager:
-    def __init__(self, workspaces_dir: str = "workspaces"):
-        self.workspaces_dir = Path(workspaces_dir).resolve()
+    def __init__(self, workspaces_dir: str | Path | None = None):
+        if workspaces_dir is None:
+            self.workspaces_dir = Path(settings.WORKSPACES_DIR).resolve()
+        else:
+            self.workspaces_dir = Path(workspaces_dir).resolve()
         self.workspaces_dir.mkdir(parents=True, exist_ok=True)
         self.last_accessed: dict[str, float] = {}
 
@@ -123,7 +126,13 @@ class SandboxManager:
         )
         if res.returncode != 0:
             create = subprocess.run(
-                ["docker", "network", "create", "--internal", "--label", "app=trivia-sandbox", EGRESS_NETWORK],
+                [
+                    "docker", "network", "create",
+                    "--internal",
+                    "-o", "com.docker.network.bridge.enable_icc=false",
+                    "--label", "app=trivia-sandbox",
+                    EGRESS_NETWORK,
+                ],
                 capture_output=True, text=True, timeout=10,
             )
             if create.returncode != 0:
@@ -205,6 +214,26 @@ class SandboxManager:
         if build.returncode != 0:
             raise SandboxUnavailableError(f"Egress proxy image build failed: {build.stderr[-400:]}")
 
+    def _ensure_sandbox_image(self, image_name: str) -> None:
+        """Auto-build trivia-sandbox locally if it doesn't exist so Docker doesn't try pulling from Docker Hub."""
+        check = subprocess.run(
+            ["docker", "image", "inspect", image_name], capture_output=True, timeout=5
+        )
+        if check.returncode == 0:
+            return
+        root_dir = Path(__file__).resolve().parents[3]
+        dockerfile = root_dir / "docker" / "Dockerfile.sandbox"
+        if not dockerfile.exists():
+            return
+        logger.info("Sandbox image %s missing locally; auto-building...", image_name)
+        build = subprocess.run(
+            ["docker", "build", "-f", str(dockerfile), "-t", image_name, str(root_dir)],
+            capture_output=True, text=True, timeout=300,
+        )
+        if build.returncode != 0:
+            raise SandboxUnavailableError(f"Sandbox image build failed: {build.stderr[-400:]}")
+        logger.info("Sandbox image %s auto-built successfully.", image_name)
+
     def _get_container_name(self, project_id: str) -> str:
         return f"trivia-sandbox-{project_id}"
 
@@ -265,188 +294,37 @@ class SandboxManager:
             s_conn.commit()
             s_conn.close()
 
-        # 2. Package manifest
-        package_json = project_dir / "package.json"
-        package_json.write_text("""{
-  "name": "trivia-app",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 8000",
-    "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 8000"
-  },
-  "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "lucide-react": "^0.439.0",
-    "clsx": "^2.1.1",
-    "tailwind-merge": "^2.5.2"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.2",
-    "tailwindcss": "^3.4.10",
-    "autoprefixer": "^10.4.20",
-    "postcss": "^8.4.41",
-    "typescript": "^5.5.3",
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0"
-  }
-}
-""", encoding="utf-8")
+        # 2-7. Project manifest, configs and sources — single source of truth in
+        # workspace_template (React + Vite + Tailwind + preinstalled shadcn/ui
+        # + Magic UI kit + themeable semantic tokens).
+        from backend.trivia.agent import workspace_template as wt
 
-        # 3. Vite Configuration
-        vite_config = project_dir / "vite.config.ts"
-        vite_config.write_text("""import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
+        (project_dir / "package.json").write_text(wt.PACKAGE_JSON, encoding="utf-8")
+        (project_dir / "vite.config.ts").write_text(wt.VITE_CONFIG, encoding="utf-8")
+        (project_dir / "tailwind.config.js").write_text(wt.TAILWIND_CONFIG, encoding="utf-8")
+        (project_dir / "postcss.config.js").write_text(wt.POSTCSS_CONFIG, encoding="utf-8")
+        (project_dir / "tsconfig.json").write_text(wt.TSCONFIG, encoding="utf-8")
+        (project_dir / "index.html").write_text(wt.INDEX_HTML, encoding="utf-8")
+        (project_dir / "components.json").write_text(wt.COMPONENTS_JSON, encoding="utf-8")
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    host: '0.0.0.0',
-    port: 8000,
-    strictPort: true,
-  },
-});
-""", encoding="utf-8")
-
-        # 4. Tailwind & PostCSS Config
-        tailwind_config = project_dir / "tailwind.config.js"
-        tailwind_config.write_text("""/** @type {import('tailwindcss').Config} */
-export default {
-  content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
-  theme: {
-    extend: {},
-  },
-  plugins: [],
-};
-""", encoding="utf-8")
-
-        postcss_config = project_dir / "postcss.config.js"
-        postcss_config.write_text("""export default {
-  plugins: {
-    tailwindcss: {},
-    autoprefixer: {},
-  },
-};
-""", encoding="utf-8")
-
-        # 5. TypeScript Config
-        tsconfig = project_dir / "tsconfig.json"
-        tsconfig.write_text("""{
-  "compilerOptions": {
-    "target": "ES2020",
-    "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "skipLibCheck": true,
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "jsx": "react-jsx",
-    "strict": false
-  },
-  "include": ["src"]
-}
-""", encoding="utf-8")
-
-        # 6. HTML Shell
-        index_html = project_dir / "index.html"
-        index_html.write_text("""<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Blockhost Studio App</title>
-  </head>
-  <body class="bg-zinc-950 text-white min-h-screen">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
-""", encoding="utf-8")
-
-        # 7. Source Directory & Starter App
         src_dir = project_dir / "src"
         src_dir.mkdir(parents=True, exist_ok=True)
+        (src_dir / "main.tsx").write_text(wt.MAIN_TSX, encoding="utf-8")
+        (src_dir / "index.css").write_text(wt.INDEX_CSS, encoding="utf-8")
+        (src_dir / "App.tsx").write_text(wt.STARTER_APP_TSX, encoding="utf-8")
 
-        main_tsx = src_dir / "main.tsx"
-        main_tsx.write_text("""import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
-import './index.css';
+        lib_dir = src_dir / "lib"
+        lib_dir.mkdir(parents=True, exist_ok=True)
+        (lib_dir / "utils.ts").write_text(wt.LIB_UTILS, encoding="utf-8")
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
-""", encoding="utf-8")
-
-        index_css = src_dir / "index.css"
-        index_css.write_text("""@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background-color: #09090b;
-  color: #fafafa;
-}
-""", encoding="utf-8")
-
-        app_tsx = src_dir / "App.tsx"
-        app_tsx.write_text("""import React, { useState } from 'react';
-import { Sparkles, Heart, Rocket, Layers, Code, Zap } from 'lucide-react';
-
-export default function App() {
-  const [likes, setLikes] = useState(0);
-
-  return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6 selection:bg-pink-500/30 selection:text-pink-200">
-      {/* Background glow */}
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="relative z-10 max-w-lg w-full p-8 rounded-3xl bg-zinc-900/90 border border-zinc-800 shadow-2xl text-center space-y-6">
-        <div className="inline-flex p-3 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 text-white shadow-lg shadow-pink-500/25">
-          <Sparkles className="w-8 h-8" />
-        </div>
-
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            Welcome to Blockhost Studio
-          </h1>
-          <p className="text-sm text-zinc-400 mt-2 leading-relaxed">
-            Your full-stack application is ready. Ask the AI assistant on the left to build features, design pages, or add logic.
-          </p>
-        </div>
-
-        <div className="flex items-center justify-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-pink-500/10 text-pink-400 border border-pink-500/20">
-            <Zap className="w-3.5 h-3.5" />
-            React + Vite + Tailwind
-          </span>
-        </div>
-
-        <div className="pt-2">
-          <button
-            onClick={() => setLikes(likes + 1)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-sm border border-zinc-700 hover:border-pink-500/40 transition-all cursor-pointer shadow-md hover:scale-105 active:scale-95"
-          >
-            <Heart className={`w-4 h-4 transition-colors ${likes > 0 ? 'text-rose-500 fill-rose-500' : 'text-zinc-400'}`} />
-            <span>{likes} {likes === 1 ? 'Star' : 'Stars'}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-""", encoding="utf-8")
+        for rel_path, content in wt.UI_COMPONENTS.items():
+            target = src_dir / "components" / rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        for rel_path, content in wt.MAGICUI_COMPONENTS.items():
+            target = src_dir / "components" / rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
 
         # 8. Blockhost Deployment Manifest
         blockhost_toml = project_dir / "blockhost.toml"
@@ -548,13 +426,19 @@ target = "blockhost"
                 os.chmod(project_dir, perms_dir)
                 for root, dirs, files in os.walk(project_dir):
                     for d in dirs:
+                        full_d = os.path.join(root, d)
+                        if os.path.islink(full_d):
+                            continue
                         if gid:
-                            os.chown(os.path.join(root, d), -1, gid)
-                        os.chmod(os.path.join(root, d), perms_dir)
+                            os.chown(full_d, -1, gid)
+                        os.chmod(full_d, perms_dir)
                     for f in files:
+                        full_p = os.path.join(root, f)
+                        if os.path.islink(full_p):
+                            continue
                         if gid:
-                            os.chown(os.path.join(root, f), -1, gid)
-                        os.chmod(os.path.join(root, f), perms_file)
+                            os.chown(full_p, -1, gid)
+                        os.chmod(full_p, perms_file)
             except Exception as e:
                 logger.warning(f"Could not adjust workspace permissions on {project_dir}: {e}")
 
@@ -570,6 +454,7 @@ target = "blockhost"
                 egress_mode = "proxy"
             if egress_mode != "open":
                 self._ensure_egress_infra(egress_mode)
+            self._ensure_sandbox_image(image_name)
             net_flags, proxy_env = sandbox_network_args(egress_mode)
 
             cmd = [
@@ -599,11 +484,33 @@ target = "blockhost"
             else:
                 logger.info(f"gVisor runsc not detected; falling back to hardened Linux namespaces for {container_name}")
 
+            # Template deps may include packages absent from the image's baked
+            # node_modules cache (e.g. radix/framer-motion for shadcn + Magic UI).
+            # When package.json is newer than node_modules, run one guarded
+            # `npm install` before the dev server; registry.npmjs.org is on the
+            # egress allowlist. `cp -rp` keeps cache mtimes so the -nt check works.
+            needs_install = False
+            pkg_json = project_dir / "package.json"
+            node_modules = project_dir / "node_modules"
+            if pkg_json.exists():
+                if not node_modules.exists():
+                    needs_install = True
+                else:
+                    try:
+                        needs_install = pkg_json.stat().st_mtime > node_modules.stat().st_mtime
+                    except OSError:
+                        needs_install = False
+
+            install_step = (
+                "if [ /workspace/package.json -nt /workspace/node_modules ]; then "
+                "cd /workspace && npm install --prefer-offline --no-audit --no-fund --loglevel=error || true; fi; "
+            )
             start_script = (
                 "if [ -f /workspace/package.json ]; then "
                 "  if [ ! -d /workspace/node_modules ] && [ -d /opt/xania-cache/node_modules ]; then "
-                "    cp -r /opt/xania-cache/node_modules /workspace/ 2>/dev/null || true; "
+                "    cp -rp /opt/xania-cache/node_modules /workspace/ 2>/dev/null || true; "
                 "  fi; "
+                + install_step +
                 "  chmod -R 777 /workspace/node_modules 2>/dev/null || true; "
                 f"  cd /workspace && npm run dev -- --host 0.0.0.0 --port 8000 --base /preview/{project_id}/; "
                 "elif [ -f /workspace/main.py ]; then "
@@ -616,8 +523,11 @@ target = "blockhost"
 
             run_res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
             if run_res.returncode == 0:
-                # Wait briefly for sandbox server to bind and retrieve mapped port
-                for _ in range(15):
+                # Wait for the sandbox server to bind. First boot of a fresh
+                # template also runs a guarded npm install before vite, so
+                # allow up to 45s in that case (30s otherwise).
+                wait_iterations = 90 if needs_install else 60
+                for _ in range(wait_iterations):
                     time.sleep(0.5)
                     port = self._get_docker_mapped_port(container_name)
                     if port:
@@ -636,29 +546,38 @@ target = "blockhost"
             port = self._get_free_port()
             log_path = project_dir / "sandbox.log"
             log_file = open(log_path, "a", encoding="utf-8")
-            
-            if (project_dir / "package.json").exists():
-                process = subprocess.Popen(
-                    ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(port), "--base", f"/preview/{project_id}/"],
-                    cwd=str(project_dir),
-                    stdout=log_file,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-            else:
-                process = subprocess.Popen(
-                    [
-                        sys.executable, "-m", "uvicorn", "main:app",
-                        "--host", "127.0.0.1",
-                        "--port", str(port),
-                        "--reload",
-                        "--reload-dir", ".",
-                    ],
-                    cwd=str(project_dir),
-                    stdout=log_file,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
+            try:
+                if (project_dir / "package.json").exists():
+                    _pkg = project_dir / "package.json"
+                    _nm = project_dir / "node_modules"
+                    if not _nm.exists() or _pkg.stat().st_mtime > _nm.stat().st_mtime:
+                        subprocess.run(
+                            ["npm", "install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel=error"],
+                            cwd=str(project_dir), capture_output=True, timeout=300,
+                        )
+                    process = subprocess.Popen(
+                        ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(port), "--base", f"/preview/{project_id}/"],
+                        cwd=str(project_dir),
+                        stdout=log_file,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+                else:
+                    process = subprocess.Popen(
+                        [
+                            sys.executable, "-m", "uvicorn", "main:app",
+                            "--host", "127.0.0.1",
+                            "--port", str(port),
+                            "--reload",
+                            "--reload-dir", ".",
+                        ],
+                        cwd=str(project_dir),
+                        stdout=log_file,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+            finally:
+                log_file.close()
             self.touch(project_id)
             return port, process.pid
 
@@ -715,7 +634,12 @@ target = "blockhost"
                         else:
                             continue
 
-                        last_active = self.last_accessed.get(proj_id, 0)
+                        if proj_id not in self.last_accessed:
+                            # Fresh backend boot: grant existing running containers a grace period
+                            self.last_accessed[proj_id] = now
+                            continue
+
+                        last_active = self.last_accessed[proj_id]
                         if now - last_active > idle_timeout_seconds:
                             logger.info(f"Reaping idle sandbox container: {container_name} (idle for {int(now - last_active)}s)")
                             self.stop_sandbox(project_id=proj_id)

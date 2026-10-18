@@ -28,7 +28,9 @@ def _prod_settings(**overrides) -> Settings:
     return Settings(**base)
 
 
-def test_valid_production_config_passes():
+def test_valid_production_config_passes(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: type("Res", (), {"returncode": 0})())
     validate_production_settings(_prod_settings())
 
 

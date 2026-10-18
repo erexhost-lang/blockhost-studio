@@ -79,11 +79,17 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
 // bootstrap token (owner-only) and appends it as ?pt= to the preview URL; the
 // preview origin exchanges it for an HttpOnly cookie.
 export const PREVIEW_ORIGIN =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_PREVIEW_ORIGIN) || '';
+  (typeof process !== 'undefined' &&
+    (process.env.NEXT_PUBLIC_PREVIEW_ORIGIN || process.env.NEXT_PUBLIC_BACKEND_URL)) ||
+  '';
 
 export function previewBase(projectId: string): string {
-  const origin = PREVIEW_ORIGIN || (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${origin}/preview/${projectId}`;
+  // Never fall back to the dashboard origin: combined with the iframe's
+  // allow-same-origin, a same-origin preview would hand generated app code
+  // access to the dashboard's localStorage and session. No dedicated preview
+  // origin configured => previews are disabled, by design.
+  if (!PREVIEW_ORIGIN) return '';
+  return `${PREVIEW_ORIGIN}/preview/${projectId}`;
 }
 
 export async function mintPreviewToken(projectId: string): Promise<{ token: string; expires_in: number }> {
@@ -121,6 +127,7 @@ export interface ChatMessage {
   project_id?: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  images?: string[];
   reasoning?: string;
   tool_calls?: any;
   created_at?: string;
@@ -152,4 +159,41 @@ export interface TableDataResponse {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface AssetItem {
+  filename: string;
+  original_name: string;
+  web_path: string;
+  size_bytes: number;
+  mime_type: string;
+}
+
+export interface TargetElement {
+  tag: string;
+  id?: string;
+  className?: string;
+  text?: string;
+  html?: string;
+  selector?: string;
+}
+
+export async function uploadProjectAsset(projectId: string, file: File): Promise<AssetItem> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch(`/api/projects/${projectId}/assets`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to upload asset' }));
+    throw new Error(err.detail || 'Asset upload failed');
+  }
+  return res.json();
+}
+
+export async function getProjectAssets(projectId: string): Promise<AssetItem[]> {
+  const data = await apiFetch<{ assets: AssetItem[] }>(`/api/projects/${projectId}/assets`);
+  return data?.assets || [];
 }

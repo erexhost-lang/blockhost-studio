@@ -11,7 +11,10 @@ IFS=','
 for d in $ALLOWLIST; do
     d=$(echo "$d" | tr -d ' ')
     [ -z "$d" ] && continue
-    DOMAINS="$DOMAINS $d .$d"
+    case "$d" in
+        .*) DOMAINS="$DOMAINS $d" ;;
+        *)  DOMAINS="$DOMAINS .$d" ;;
+    esac
 done
 unset IFS
 
@@ -27,15 +30,14 @@ http_access deny all
 
 # Sandbox traffic is per-request; caching adds state we don't want.
 cache deny all
-cache_dir none
 
 # Privacy hardening: don't leak proxy details to allowlisted origins.
-forwarded_for delete
-via off
-
-dns_v4_first on
 pid_filename /tmp/squid.pid
-access_log stdio:/proc/self/fd/1
+access_log none
 EOF
 
+rm -f /tmp/squid.pid
+
 exec squid -N -d 1
+
+

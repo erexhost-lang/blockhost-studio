@@ -98,3 +98,25 @@ def test_bundle_rejects_empty_workspace(tmp_path):
 def test_bundle_rejects_missing_dir(tmp_path):
     with pytest.raises(ValueError, match="does not exist"):
         bundler.create_workspace_bundle(tmp_path / "nope")
+
+
+def test_compute_workspace_tree_hash(tmp_path):
+    from backend.trivia.api.projects import compute_workspace_tree_hash
+
+    (tmp_path / "main.py").write_text("app = 1\n", encoding="utf-8")
+    (tmp_path / "utils.py").write_text("def helper(): pass\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("git config", encoding="utf-8")
+
+    h1 = compute_workspace_tree_hash(tmp_path)
+    assert len(h1) == 64
+    assert h1 == compute_workspace_tree_hash(tmp_path)
+
+    # Git directory modification must not change project tree hash
+    (tmp_path / ".git" / "config").write_text("git config changed", encoding="utf-8")
+    assert h1 == compute_workspace_tree_hash(tmp_path)
+
+    # Actual file modification must update tree hash
+    (tmp_path / "main.py").write_text("app = 2\n", encoding="utf-8")
+    assert h1 != compute_workspace_tree_hash(tmp_path)
+

@@ -73,6 +73,28 @@ def validate_production_settings(settings) -> None:
             "to re-allow managed database hosts)"
         )
 
+    if getattr(settings, "USE_DOCKER_SANDBOX", True):
+        import subprocess
+        try:
+            res = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            if res.returncode != 0:
+                errors.append("Docker daemon is not running or not accessible by Blockhost Studio")
+            else:
+                image_name = getattr(settings, "DOCKER_SANDBOX_IMAGE", "trivia-sandbox:latest")
+                inspect_res = subprocess.run(
+                    ["docker", "image", "inspect", image_name],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
+                if inspect_res.returncode != 0:
+                    errors.append(
+                        f"Required sandbox image '{image_name}' is not found in Docker. "
+                        f"Run './scripts/build_sandbox_image.sh' or pre-pull '{image_name}' prior to startup."
+                    )
+        except Exception as e:
+            errors.append(f"Could not verify Docker sandbox environment: {e}")
+
     if errors:
         raise RuntimeError(
             "Blockhost Studio production validation failed:\n  - " + "\n  - ".join(errors)

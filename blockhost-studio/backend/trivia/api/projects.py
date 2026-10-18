@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status, File, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, status, File, UploadFile, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from typing import List, Optional
@@ -14,7 +14,7 @@ import shutil
 import asyncio
 from urllib.parse import urlsplit
 
-from backend.trivia.deps import get_db, get_current_user, oauth2_scheme
+from backend.trivia.deps import get_db, get_current_user, oauth2_scheme, _extract_token
 from backend.trivia.db.models import Project, User, Version
 from backend.trivia.schemas.projects import (
     ProjectCreate, ProjectResponse, FileItem, FileContentResponse, FileUpdateRequest, VersionResponse
@@ -36,6 +36,36 @@ from backend.trivia.services.preview_tokens import create_preview_token
 from backend.trivia.services.workspace_files import is_ignored_dir, is_ignored_file
 
 router = APIRouter(prefix="/projects")
+
+
+def compute_workspace_tree_hash(workspace_dir: Path) -> str:
+    """Compute deterministic SHA-256 hash of non-ignored files in workspace."""
+    import hashlib
+    workspace_dir = workspace_dir.resolve()
+    if not workspace_dir.exists() or not workspace_dir.is_dir():
+        return ""
+
+    hasher = hashlib.sha256()
+    file_entries = []
+    ignored_dirs = {".git", "node_modules", ".venv", "venv", "__pycache__", ".blockhost", ".next", "dist", ".pytest_cache"}
+
+    for root, dirs, files in os.walk(workspace_dir):
+        dirs[:] = [d for d in dirs if d not in ignored_dirs and not is_ignored_dir(d)]
+        for f in sorted(files):
+            if is_ignored_file(f) or f in {".DS_Store", "Thumbs.db"} or f.endswith((".pyc", ".pyo")):
+                continue
+            full_path = Path(root) / f
+            rel_path = full_path.relative_to(workspace_dir).as_posix()
+            file_entries.append((rel_path, full_path))
+
+    for rel_path, full_path in sorted(file_entries, key=lambda x: x[0]):
+        hasher.update(rel_path.encode("utf-8"))
+        try:
+            hasher.update(full_path.read_bytes())
+        except OSError:
+            pass
+
+    return hasher.hexdigest()
 
 def _safe_resolve_path(workspace_path: str, rel_path: str) -> Path:
     base = Path(workspace_path).resolve()
@@ -173,6 +203,7 @@ async def mint_preview_token(
 @router.get("/{project_id}/files", response_model=List[FileItem])
 async def get_project_files(
     project_id: uuid.UUID,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -183,6 +214,7 @@ async def get_project_files(
         raise HTTPException(status_code=404, detail="Project workspace not found")
 
     base = Path(project.workspace_path)
+    response.headers["X-BlockHost-Tree-Hash"] = compute_workspace_tree_hash(base)
 
     def _build_tree(cur_dir: Path, rel_prefix: str = "", depth: int = 0) -> List[FileItem]:
         items: List[FileItem] = []
@@ -343,16 +375,24 @@ async def delete_project(
 @router.post("/{project_id}/deploy")
 async def deploy_to_blockhost(
     project_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-    token: str = Depends(oauth2_scheme),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """Bundles the project workspace and deploys it to Blockhost PaaS under the caller's account."""
+    token = _extract_token(request, bearer_token)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication token required")
     import re
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
     project = (await db.execute(query)).scalar_one_or_none()
     if not project or not project.workspace_path or not os.path.exists(project.workspace_path):
         raise HTTPException(status_code=404, detail="Project workspace not found")
+
+    # Enforce 2-minute cooldown between deployments to prevent abuse
+    from backend.trivia.services.rate_limit import check_cooldown
+    check_cooldown(f"deploy:{project.id}", cooldown_seconds=120)
 
     if not settings.blockhost_auth_base:
         raise HTTPException(
@@ -457,17 +497,22 @@ target = "blockhost"
         "files_uploaded": file_count,
         "bundle_bytes": bundle_size,
         "owner_id": str(current_user.id),
+        "cooldown_remaining": 120,
     }
 
 
 @router.get("/{project_id}/deployment-status")
 async def get_project_deployment_status(
     project_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-    token: str = Depends(oauth2_scheme),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """Live Blockhost build/run state for the project's app — polled by the studio UI."""
+    token = _extract_token(request, bearer_token)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication token required")
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
     project = (await db.execute(query)).scalar_one_or_none()
     if not project:
@@ -483,21 +528,30 @@ async def get_project_deployment_status(
         }
 
     data = await get_app_status(token=token, deployment_id=str(project.blockhost_deployment_id))
-    public_url = data.get("public_url") or data.get("default_domain")
+    state = data.get("state")
+    public_url = data.get("public_url")
+    if not public_url and state == "running":
+        public_url = data.get("default_domain")
     if public_url and not str(public_url).startswith("http"):
-        public_url = f"https://{public_url}"
+        public_url = f"http://{public_url}" if ":" in str(public_url) else f"https://{public_url}"
+
+    from backend.trivia.services.rate_limit import get_cooldown_remaining
+    cooldown_rem = data.get("cooldown_remaining") or get_cooldown_remaining(f"deploy:{project.id}")
+
     return {
         "deployment_id": str(project.blockhost_deployment_id),
-        "state": data.get("state"),
+        "state": state,
         "error_message": data.get("error_message"),
         "url": public_url,
         "updated_at": data.get("updated_at"),
+        "cooldown_remaining": cooldown_rem,
     }
 
 
 @router.post("/{project_id}/sync")
 async def sync_project_bundle(
     project_id: uuid.UUID,
+    request: Request,
     bundle: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -514,6 +568,25 @@ async def sync_project_bundle(
     target_dir = Path(project.workspace_path).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
 
+    # Optimistic locking against workspace divergence
+    client_base_hash = request.headers.get("X-BlockHost-Base-Hash")
+    force_sync = request.query_params.get("force", "false").lower() == "true"
+    current_tree_hash = compute_workspace_tree_hash(target_dir)
+
+    if not force_sync and client_base_hash and current_tree_hash and client_base_hash != current_tree_hash:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "Workspace diverged",
+                "message": (
+                    "This project was modified in BlockHost Studio since your last pull. "
+                    "Run 'bh pull' first or use 'bh deploy --force' to overwrite."
+                ),
+                "remote_tree_hash": current_tree_hash,
+                "client_base_hash": client_base_hash,
+            },
+        )
+
     # Size cap: read at most the allowed bundle size + 1 byte so an oversized
     # (or gzip-bomb) upload can't buffer itself into the backend's memory.
     max_bytes = settings.MAX_SYNC_BUNDLE_MB * 1024 * 1024
@@ -524,16 +597,44 @@ async def sync_project_bundle(
             detail=f"Bundle exceeds the {settings.MAX_SYNC_BUNDLE_MB} MB limit",
         )
     extracted_count = 0
+    total_uncompressed_bytes = 0
+    max_bundle_files = 10000
+    max_uncompressed_bytes = max(settings.MAX_SYNC_BUNDLE_MB * 4, 500) * 1024 * 1024
 
     with tarfile.open(fileobj=io.BytesIO(contents), mode="r:gz") as tar:
         for member in tar.getmembers():
-            # Security check: prevent directory traversal
+            extracted_count += 1
+            if extracted_count > max_bundle_files:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Bundle exceeds maximum file count limit ({max_bundle_files} files)",
+                )
+
+            total_uncompressed_bytes += member.size
+            if total_uncompressed_bytes > max_uncompressed_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Decompressed bundle exceeds limit ({max_uncompressed_bytes // (1024 * 1024)} MB)",
+                )
+
+            # Security check 1: prevent path traversal and absolute path injection
+            norm_name = member.name.replace("\\", "/")
+            if norm_name.startswith(("/", "\\")) or ".." in Path(norm_name).parts:
+                continue
+
+            # Security check 2: reject symlinks and hardlinks in project bundles
+            if member.issym() or member.islnk():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Symbolic and hard links are not allowed in project bundles",
+                )
+
             member_path = (target_dir / member.name).resolve()
             if not member_path.is_relative_to(target_dir):
                 continue
+
             try:
                 tar.extract(member, path=target_dir, filter="data" if hasattr(tarfile, "data_filter") else None)
-                extracted_count += 1
             except Exception:
                 pass
 
@@ -548,11 +649,14 @@ async def sync_project_bundle(
         except Exception:
             pass
 
+    new_tree_hash = compute_workspace_tree_hash(target_dir)
+
     return {
         "status": "synced",
         "project_id": str(project.id),
         "files_extracted": extracted_count,
         "sandbox_port": project.sandbox_port,
+        "current_tree_hash": new_tree_hash,
     }
 
 
@@ -569,11 +673,13 @@ async def get_project_logs(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    logs_text = sandbox_manager.get_sandbox_logs(str(project.id), max_lines=lines)
+    raw_logs = sandbox_manager.get_sandbox_logs(str(project.id), max_lines=lines)
+    log_lines = raw_logs.splitlines() if raw_logs else []
     return {
         "project_id": str(project.id),
-        "logs": logs_text.splitlines() if logs_text else [],
-        "raw": logs_text,
+        "logs": raw_logs,
+        "lines": log_lines,
+        "raw": raw_logs,
     }
 
 
@@ -771,42 +877,10 @@ def _db_host_is_private(host: str) -> bool:
     return False
 
 
-def _validate_db_target(raw_url: str, workspace_path: Path) -> None:
-    """Reject owner-supplied DATABASE_URLs that escape the project's blast radius.
-
-    The URL comes from the workspace .env, which the owner can write freely,
-    so it must not reach the Studio platform's own database (file or network)
-    or private infrastructure. Blockhost-managed hosts can be re-enabled via
-    DB_STUDIO_ALLOWED_HOSTS patterns.
-    """
-    url = (raw_url or "").strip()
-    if not url:
-        return
-    workspace = Path(workspace_path).resolve()
-
-    if url.startswith("sqlite"):
-        if ":memory:" in url:
-            return
-        path_part = url.split("sqlite:///", 1)[-1] if "sqlite:///" in url else url.split(":", 1)[-1]
-        p = Path(path_part)
-        if not p.is_absolute():
-            p = workspace / p
-        if not p.resolve().is_relative_to(workspace):
-            raise HTTPException(
-                status_code=400,
-                detail="SQLite database paths must stay inside the project workspace",
-            )
-        return
-
-    if not url.startswith(("postgres://", "postgresql://", "mysql://", "mariadb://", "mongodb://", "mongodb+srv://", "redis://")):
-        return  # unknown scheme — connection attempt would fail on its own
-
-    try:
-        host = (urlsplit(url).hostname or "").lower()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid database URL")
+def _check_host_allowed(hostname: Optional[str]) -> None:
+    host = (hostname or "").strip().lower()
     if not host:
-        return
+        raise HTTPException(status_code=400, detail="Invalid database URL: missing hostname")
 
     if settings.DB_STUDIO_ALLOWED_HOSTS:
         for pattern in settings.DB_STUDIO_ALLOWED_HOSTS.split(","):
@@ -820,6 +894,67 @@ def _validate_db_target(raw_url: str, workspace_path: Path) -> None:
                 status_code=400,
                 detail="Database host is not allowed for the SQL console",
             )
+
+
+def _validate_db_target(raw_url: str, workspace_path: Optional[Path | str] = None) -> None:
+    """Reject owner-supplied DATABASE_URLs that escape the project's blast radius.
+
+    The URL comes from the workspace .env, which the owner can write freely,
+    so it must not reach the Studio platform's own database (file or network)
+    or private infrastructure. Blockhost-managed hosts can be re-enabled via
+    DB_STUDIO_ALLOWED_HOSTS patterns.
+    """
+    url = (raw_url or "").strip()
+    if not url:
+        return
+
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid database URL")
+
+    base_scheme = (parsed.scheme or "").lower().split("+", 1)[0]
+    if base_scheme == "sqlite":
+        if ":memory:" in url.lower():
+            return
+        if workspace_path is not None:
+            workspace = Path(workspace_path).resolve()
+            lower_url = url.lower()
+            idx = lower_url.find(":///")
+            path_part = url[idx + 4:] if idx != -1 else url.split(":", 1)[-1]
+            p = Path(path_part)
+            if not p.is_absolute():
+                p = workspace / p
+            if not p.resolve().is_relative_to(workspace):
+                raise HTTPException(
+                    status_code=400,
+                    detail="SQLite database paths must stay inside the project workspace",
+                )
+        return
+
+    if base_scheme not in {"postgres", "postgresql", "mysql", "mariadb", "mongodb", "redis"}:
+        raise HTTPException(status_code=400, detail="Unsupported database URL scheme")
+
+    _check_host_allowed(parsed.hostname)
+
+
+def _sqlite_authorizer(action, arg1, arg2, dbname, source):
+    import sqlite3
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
+def _create_project_db_engine(info: dict):
+    from sqlalchemy import create_engine, event
+    connect_args = {"connect_timeout": 3} if info["dialect"] == "postgresql" else {}
+    engine = create_engine(info["normalized_url"], connect_args=connect_args)
+    if info["dialect"] == "sqlite" or info["normalized_url"].lower().startswith("sqlite"):
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_authorizer(dbapi_conn, _connection_record):
+            if hasattr(dbapi_conn, "set_authorizer"):
+                dbapi_conn.set_authorizer(_sqlite_authorizer)
+    return engine
 
 
 def _get_project_db_info(workspace_path: str) -> dict:
@@ -837,29 +972,32 @@ def _get_project_db_info(workspace_path: str) -> dict:
         raw_url = f"sqlite:///{sqlite_file}"
         dialect = "sqlite"
         display_target = "db.sqlite3 (Local Dev)"
-    elif raw_url.startswith("postgres://") or raw_url.startswith("postgresql://"):
-        dialect = "postgresql"
-        import re
-        m = re.search(r"@([^:/]+)(?::(\d+))?/([^?]+)", raw_url)
-        if m:
-            host, port, db_name = m.group(1), m.group(2) or "5432", m.group(3)
-            display_target = f"PostgreSQL ({host}:{port}/{db_name})"
-        else:
-            display_target = "PostgreSQL"
-    elif raw_url.startswith("sqlite:///"):
-        dialect = "sqlite"
-        rel_path = raw_url[len("sqlite:///"):]
-        if not rel_path.startswith("/"):
-            raw_url = f"sqlite:///{(Path(workspace_path) / rel_path).resolve()}"
-        display_target = "SQLite"
     else:
-        dialect = "unknown"
-        display_target = raw_url.split(":")[0]
+        lower_raw = raw_url.lower()
+        if lower_raw.startswith(("postgres://", "postgresql://", "postgresql+")):
+            dialect = "postgresql"
+            import re
+            m = re.search(r"@([^:/]+)(?::(\d+))?/([^?]+)", raw_url)
+            if m:
+                host, port, db_name = m.group(1), m.group(2) or "5432", m.group(3)
+                display_target = f"PostgreSQL ({host}:{port}/{db_name})"
+            else:
+                display_target = "PostgreSQL"
+        elif lower_raw.startswith("sqlite:///"):
+            dialect = "sqlite"
+            rel_path = raw_url[len("sqlite:///"):]
+            if not rel_path.startswith("/"):
+                raw_url = f"sqlite:///{(Path(workspace_path) / rel_path).resolve()}"
+            display_target = "SQLite"
+        else:
+            dialect = "unknown"
+            display_target = raw_url.split(":")[0]
 
     normalized_url = raw_url
-    if raw_url.startswith("postgres://"):
+    lower_norm = raw_url.lower()
+    if lower_norm.startswith("postgres://"):
         normalized_url = "postgresql+psycopg://" + raw_url[len("postgres://"):]
-    elif raw_url.startswith("postgresql://") and not raw_url.startswith("postgresql+"):
+    elif lower_norm.startswith("postgresql://"):
         normalized_url = "postgresql+psycopg://" + raw_url[len("postgresql://"):]
 
     # Security gate: the .env this URL came from is owner-writable, so make
@@ -887,13 +1025,12 @@ async def get_database_info(
         raise HTTPException(status_code=404, detail="Project workspace not found")
 
     info = _get_project_db_info(project.workspace_path)
-    from sqlalchemy import create_engine, inspect
+    from sqlalchemy import inspect
     is_connected = False
     table_count = 0
     error_msg = None
     try:
-        connect_args = {"connect_timeout": 3} if info["dialect"] == "postgresql" else {}
-        engine = create_engine(info["normalized_url"], connect_args=connect_args)
+        engine = _create_project_db_engine(info)
         inspector = inspect(engine)
         tables = [t for t in inspector.get_table_names() if not t.startswith("sqlite_")]
         table_count = len(tables)
@@ -927,9 +1064,8 @@ async def get_database_tables(
         raise HTTPException(status_code=404, detail="Project workspace not found")
 
     info = _get_project_db_info(project.workspace_path)
-    from sqlalchemy import create_engine, inspect, text
-    connect_args = {"connect_timeout": 3} if info["dialect"] == "postgresql" else {}
-    engine = create_engine(info["normalized_url"], connect_args=connect_args)
+    from sqlalchemy import inspect, text
+    engine = _create_project_db_engine(info)
     try:
         inspector = inspect(engine)
         table_names = [t for t in inspector.get_table_names() if not t.startswith("sqlite_")]
@@ -947,7 +1083,8 @@ async def get_database_tables(
                         }
                         for c in columns
                     ]
-                    cnt = conn.execute(text(f'SELECT COUNT(*) FROM "{t_name}"')).scalar() or 0
+                    safe_t = t_name.replace('"', '""')
+                    cnt = conn.execute(text(f'SELECT COUNT(*) FROM "{safe_t}"')).scalar() or 0
                     tables_meta.append({
                         "name": t_name,
                         "columns": col_info,
@@ -985,19 +1122,19 @@ async def get_table_data(
     offset = max(0, offset)
 
     info = _get_project_db_info(project.workspace_path)
-    from sqlalchemy import create_engine, inspect, text
-    connect_args = {"connect_timeout": 3} if info["dialect"] == "postgresql" else {}
-    engine = create_engine(info["normalized_url"], connect_args=connect_args)
+    from sqlalchemy import inspect, text
+    engine = _create_project_db_engine(info)
     try:
         inspector = inspect(engine)
         if table_name not in inspector.get_table_names():
-            raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found")
+            raise HTTPException(status_code=404, detail="Table not found")
 
+        safe_table = table_name.replace('"', '""')
         columns = [c["name"] for c in inspector.get_columns(table_name)]
         with engine.connect() as conn:
-            total_count = conn.execute(text(f'SELECT COUNT(*) FROM "{table_name}"')).scalar() or 0
+            total_count = conn.execute(text(f'SELECT COUNT(*) FROM "{safe_table}"')).scalar() or 0
             
-            stmt = text(f'SELECT * FROM "{table_name}" LIMIT :limit OFFSET :offset')
+            stmt = text(f'SELECT * FROM "{safe_table}" LIMIT :limit OFFSET :offset')
             rows_res = conn.execute(stmt, {"limit": limit, "offset": offset})
             rows = []
             for r in rows_res.mappings():
@@ -1043,9 +1180,8 @@ async def execute_database_query(
         raise HTTPException(status_code=400, detail="SQL query cannot be empty")
 
     info = _get_project_db_info(project.workspace_path)
-    from sqlalchemy import create_engine, text
-    connect_args = {"connect_timeout": 3} if info["dialect"] == "postgresql" else {}
-    engine = create_engine(info["normalized_url"], connect_args=connect_args)
+    from sqlalchemy import text
+    engine = _create_project_db_engine(info)
     try:
         with engine.connect() as conn:
             res = conn.execute(text(sql))
@@ -1075,11 +1211,15 @@ async def execute_database_query(
 @router.post("/{project_id}/database/provision-blockhost-postgres")
 async def provision_blockhost_postgres(
     project_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-    token: str = Depends(oauth2_scheme),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """1-Click provisioning of a Blockhost Managed PostgreSQL 16 database for this project."""
+    token = _extract_token(request, bearer_token)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication token required")
     import logging
     logger = logging.getLogger(__name__)
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)

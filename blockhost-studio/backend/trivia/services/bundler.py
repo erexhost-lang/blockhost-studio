@@ -161,8 +161,15 @@ def create_workspace_bundle(
                     continue
 
                 full_path = Path(root) / f
-                if full_path.is_symlink() and not full_path.exists():
-                    continue
+                if full_path.is_symlink():
+                    # Only keep symlinks that resolve inside the workspace. An
+                    # external target becomes an arbitrary file read/write
+                    # primitive when the archive is extracted elsewhere.
+                    try:
+                        if not full_path.resolve().is_relative_to(source_dir):
+                            continue
+                    except OSError:
+                        continue
 
                 try:
                     tar.add(str(full_path), arcname=file_rel, recursive=False)
