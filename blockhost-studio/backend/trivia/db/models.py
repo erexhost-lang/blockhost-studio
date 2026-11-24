@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, Boolean, DateTime, func, JSON, Integer
+from sqlalchemy import String, Boolean, DateTime, func, JSON, Integer, BigInteger
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class Base(DeclarativeBase):
@@ -17,7 +17,8 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     referrer_code: Mapped[Optional[str]] = mapped_column(String(16), unique=True, index=True, nullable=True)
-    blockcoin_balance: Mapped[int] = mapped_column(Integer, default=0)
+    # Cached BlockHost wallet balance in cents (100 credits = USD $1.00).
+    blockcoin_balance: Mapped[int] = mapped_column(BigInteger, default=0)
     ai_credits_balance: Mapped[int] = mapped_column(Integer, default=0)
     auth_provider: Mapped[str] = mapped_column(String(32), default="local")
     google_sub: Mapped[Optional[str]] = mapped_column(String(128), unique=True, index=True, nullable=True)

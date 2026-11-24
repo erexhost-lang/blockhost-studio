@@ -61,8 +61,6 @@ async def fetch_blockhost_balance(user_id: uuid.UUID, timeout: float = 2.0) -> O
         return None
     try:
         data = resp.json()
-        if "ai_credits_balance" in data:
-            return int(data.get("ai_credits_balance"))
         return int(data.get("balance"))
     except Exception:
         return None
@@ -77,7 +75,7 @@ def get_model_credit_cost(model: str | None) -> int:
 
 
 async def _refresh_local_ai_credits_balance(user_id: uuid.UUID, balance: Any) -> None:
-    """Keep the local ai_credits_balance aligned with Blockhost."""
+    """Compatibility helper: cache the canonical BlockHost wallet balance."""
     if balance is None:
         return
     try:
@@ -85,7 +83,7 @@ async def _refresh_local_ai_credits_balance(user_id: uuid.UUID, balance: Any) ->
             await session.execute(
                 User.__table__.update()
                 .where(User.id == user_id)
-                .values(ai_credits_balance=int(balance))
+                .values(blockcoin_balance=int(balance))
             )
             await session.commit()
     except Exception:
@@ -137,26 +135,11 @@ async def meter_prompt(
             raise
         except Exception as exc:
             logger.warning("Could not reach Blockhost internal meter-prompt: %s", exc)
+            raise CreditSpendError("BlockHost billing is unavailable. Use BYOK or retry later.") from exc
 
-    # Local fallback when Blockhost is unreachable
-    cost = get_model_credit_cost(model)
-    async with AsyncSessionLocal() as session:
-        user = await session.get(User, user_id)
-        if user is None:
-            raise CreditSpendError("User not found")
-        current_bal = getattr(user, "ai_credits_balance", 0) or 0
-        if current_bal <= 0 or current_bal < cost:
-            raise CreditSpendError(
-                "AI credits exhausted. Top up $6 for 500 credits or switch to a local BYOK key in bh."
-            )
-        user.ai_credits_balance = current_bal - cost
-        await session.commit()
-        return {
-            "charged_credits": cost,
-            "balance": user.ai_credits_balance,
-            "status": "ok",
-            "mode": "managed",
-        }
+    # Never charge a separate local wallet or fail open. The canonical wallet
+    # and measured token settlement live in BlockHost.
+    raise CreditSpendError("Managed AI is unavailable until BlockHost billing is configured. Use BYOK.")
 
 
 async def fetch_user_openrouter_key(user_id: uuid.UUID, timeout: float = 4.0) -> Optional[dict[str, Any]]:
