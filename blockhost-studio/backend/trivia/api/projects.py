@@ -29,6 +29,7 @@ from backend.trivia.services.blockhost_paas import (
     get_app_status,
     provision_postgres,
     connect_database_to_app,
+    studio_sqlite_request,
 )
 from backend.trivia.services.bundler import create_workspace_bundle
 from backend.trivia.services.snapshot_store import snapshot_store
@@ -1015,14 +1016,23 @@ def _get_project_db_info(workspace_path: str) -> dict:
 @router.get("/{project_id}/database/info")
 async def get_database_info(
     project_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """Returns metadata and health of the active project database (PostgreSQL or SQLite)."""
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
     project = (await db.execute(query)).scalar_one_or_none()
     if not project or not project.workspace_path:
         raise HTTPException(status_code=404, detail="Project workspace not found")
+
+    if project.blockhost_deployment_id:
+        token = _extract_token(request, bearer_token)
+        if not token:
+            raise HTTPException(status_code=401, detail="Authentication token required")
+        data = await studio_sqlite_request(token=token, deployment_id=project.blockhost_deployment_id, operation="info")
+        return {**data, "is_blockhost_managed": True, "error": None}
 
     info = _get_project_db_info(project.workspace_path)
     from sqlalchemy import inspect
@@ -1054,14 +1064,22 @@ async def get_database_info(
 @router.get("/{project_id}/database/tables")
 async def get_database_tables(
     project_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """Introspects tables, columns, primary keys, and row counts across PostgreSQL or SQLite."""
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
     project = (await db.execute(query)).scalar_one_or_none()
     if not project or not project.workspace_path:
         raise HTTPException(status_code=404, detail="Project workspace not found")
+
+    if project.blockhost_deployment_id:
+        token = _extract_token(request, bearer_token)
+        if not token:
+            raise HTTPException(status_code=401, detail="Authentication token required")
+        return await studio_sqlite_request(token=token, deployment_id=project.blockhost_deployment_id, operation="tables")
 
     info = _get_project_db_info(project.workspace_path)
     from sqlalchemy import inspect, text
@@ -1106,17 +1124,26 @@ async def get_database_tables(
 async def get_table_data(
     project_id: uuid.UUID,
     table_name: str,
+    request: Request,
     limit: int = 50,
     offset: int = 0,
     search: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """Retrieves paginated table records with column definitions."""
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
     project = (await db.execute(query)).scalar_one_or_none()
     if not project or not project.workspace_path:
         raise HTTPException(status_code=404, detail="Project workspace not found")
+
+    if project.blockhost_deployment_id:
+        token = _extract_token(request, bearer_token)
+        if not token:
+            raise HTTPException(status_code=401, detail="Authentication token required")
+        from urllib.parse import quote
+        return await studio_sqlite_request(token=token, deployment_id=project.blockhost_deployment_id, operation=f"tables/{quote(table_name, safe='')}", query=f"?limit={min(max(limit, 1), 200)}&offset={max(offset, 0)}")
 
     limit = min(max(1, limit), 200)
     offset = max(0, offset)
@@ -1166,14 +1193,22 @@ class SqlQueryRequest(BaseModel):
 async def execute_database_query(
     project_id: uuid.UUID,
     payload: SqlQueryRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    bearer_token: Optional[str] = Depends(oauth2_scheme),
 ):
     """Executes a SQL query against the active project database (read or write)."""
     query = select(Project).where(Project.id == project_id, Project.owner_id == current_user.id)
     project = (await db.execute(query)).scalar_one_or_none()
     if not project or not project.workspace_path:
         raise HTTPException(status_code=404, detail="Project workspace not found")
+
+    if project.blockhost_deployment_id:
+        token = _extract_token(request, bearer_token)
+        if not token:
+            raise HTTPException(status_code=401, detail="Authentication token required")
+        return await studio_sqlite_request(token=token, deployment_id=project.blockhost_deployment_id, operation="query", method="POST", json={"query": payload.query})
 
     sql = payload.query.strip()
     if not sql:

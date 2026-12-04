@@ -132,6 +132,18 @@ async def ensure_blockhost_app(
                 token=token,
             )
             if isinstance(data, dict) and data.get("id"):
+                if data.get("deployment_kind") != "studio_web" or not data.get("persistent_storage") or data.get("storage_limit_mb") is None or data.get("storage_limit_mb") > 128:
+                    try:
+                        data = await blockhost_paas_request(
+                            "PATCH", f"/api/apps/{existing_deployment_id}/settings", token=token,
+                            json={"deployment_kind": "studio_web", "persistent_storage": True, "internal_port": internal_port, "storage_limit_mb": 128},
+                        )
+                        await blockhost_paas_request(
+                            "PATCH", f"/api/apps/{existing_deployment_id}/env?redeploy=false", token=token,
+                            json={"BLOCKHOST_SQLITE_PATH": "/data/db.sqlite3"},
+                        )
+                    except BlockhostPaasError as err:
+                        raise_paas_http(err)
                 return data
         except BlockhostPaasError as err:
             if err.status_code not in (404, 401, 403):
@@ -139,17 +151,20 @@ async def ensure_blockhost_app(
 
     payload = {
         "name": (name or "trivia-app")[:100],
-        "deployment_kind": "static_site",
+        "deployment_kind": "studio_web",
         "source_type": "upload",
         "ram_limit_mb": ram_limit_mb,
         "cpu_limit": cpu_limit,
-        "internal_port": 80,
+        "storage_limit_mb": 128,
+        "internal_port": internal_port,
         "project_id": blockhost_project_id,
-        "install_command": "npm install",
-        "build_command": "npm run build",
-        "output_directory": "dist",
+        "runtime_version": "20",
         "health_check_path": "/",
         "startup_timeout_seconds": 120,
+        # Studio publishes are the only app flow that opts into durable app
+        # storage. The runtime uses /data for its per-app SQLite file.
+        "persistent_storage": True,
+        "env_vars": {"BLOCKHOST_SQLITE_PATH": "/data/db.sqlite3"},
     }
     try:
         data = await blockhost_paas_request("POST", "/api/apps", token=token, json=payload)
@@ -203,6 +218,18 @@ async def get_app_status(*, token: str, deployment_id: str) -> dict[str, Any]:
             "GET",
             f"/api/apps/{deployment_id}",
             token=token,
+        )
+    except BlockhostPaasError as err:
+        raise_paas_http(err)
+    return data if isinstance(data, dict) else {}
+
+
+async def studio_sqlite_request(*, token: str, deployment_id: str, operation: str, method: str = "GET", json: dict | None = None, query: str = "") -> dict[str, Any]:
+    """Use Core's owner-checked SQLite API for a published Studio app."""
+    suffix = query if query.startswith("?") else (f"/{query}" if query else "")
+    try:
+        data = await blockhost_paas_request(
+            method, f"/api/apps/{deployment_id}/sqlite/{operation}{suffix}", token=token, json=json
         )
     except BlockhostPaasError as err:
         raise_paas_http(err)
